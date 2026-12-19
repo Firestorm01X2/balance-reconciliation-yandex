@@ -54,14 +54,7 @@ async def reconcile_balance(request: BalanceRequest):
     """Расчёт баланса потоков (одна задача, через DI-контейнер)."""
     logger.info(f"Запрос на балансировку: {len(request.flows)} потоков, {len(request.nodes)} узлов")
 
-    flow_ids = {f.id for f in request.flows}
-    for node in request.nodes:
-        for eq in node.equations:
-            if eq.flow_id not in flow_ids:
-                error_msg = f"Поток {eq.flow_id} не найден в узле {node.id}"
-                logger.error(error_msg)
-                raise HTTPException(status_code=400, detail=error_msg)
-
+    _validate_request(request)
     flows = [f.dict() for f in request.flows]
     nodes = [n.dict() for n in request.nodes]
     constraints = [c.dict() for c in request.constraints] if request.constraints else None
@@ -73,10 +66,7 @@ async def reconcile_balance(request: BalanceRequest):
         logger.error(f"Ошибка расчёта: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail="Внутренняя ошибка расчёта")
 
-    if result['status'] != 'success':
-        error_msg = result.get('message', 'Ошибка решения')
-        logger.warning(f"Расчёт не удался: {error_msg}")
-        raise HTTPException(status_code=400, detail=error_msg)
+    _check_solver_status(result)
 
     logger.info(f"Баланс рассчитан: GTst={result.get('global_test', 'N/A')}")
     return BalanceResponse(
@@ -98,14 +88,7 @@ async def detect_gross_errors(request: BalanceRequest):
     """Поиск грубых ошибок методом GED (одна задача, через DI-контейнер)."""
     logger.info(f"Запрос на поиск ошибок: {len(request.flows)} потоков")
 
-    flow_ids = {f.id for f in request.flows}
-    for node in request.nodes:
-        for eq in node.equations:
-            if eq.flow_id not in flow_ids:
-                error_msg = f"Поток {eq.flow_id} не найден в узле {node.id}"
-                logger.error(error_msg)
-                raise HTTPException(status_code=400, detail=error_msg)
-
+    _validate_request(request)
     flows = [f.dict() for f in request.flows]
     nodes = [n.dict() for n in request.nodes]
     constraints = [c.dict() for c in request.constraints] if request.constraints else None
@@ -117,14 +100,27 @@ async def detect_gross_errors(request: BalanceRequest):
         logger.error(f"Ошибка GED: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail="Внутренняя ошибка поиска ошибок")
 
+    _check_solver_status(result)
     logger.info(f"GED завершён: {result.get('message', '')}")
     return result
 
 
-# ---- НОВЫЕ батчевые эндпоинты (параллельные) ----
+def _check_solver_status(result: dict) -> None:
+    if result["status"] == "failed":
+        raise HTTPException(status_code=400, detail=result["message"])
+    if result["status"] == "error":
+        logger.error("Ошибка солвера: %s", result["message"])
+        raise HTTPException(status_code=500, detail="Ошибка вычислений. Расчёт прерван.")
+
 
 def _validate_request(t: BalanceRequest) -> None:
     flow_ids = {f.id for f in t.flows}
+    if len(flow_ids) != len(t.flows):
+        raise HTTPException(status_code=400, detail="Идентификаторы потоков должны быть уникальны")
+    for constraint in t.constraints or []:
+        for term in constraint.terms:
+            if term.flow_id not in flow_ids:
+                raise HTTPException(status_code=400, detail=f"Поток {term.flow_id} не найден в ограничении")
     for node in t.nodes:
         for eq in node.equations:
             if eq.flow_id not in flow_ids:

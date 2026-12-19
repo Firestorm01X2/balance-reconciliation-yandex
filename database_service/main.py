@@ -29,6 +29,7 @@ from models import PlantModel, MeasurementData
 
 # schemas: содержит Pydantic-схемы для валидации данных
 from schemas import (
+    CalculationInput,
     PlantModelCreate,  # Схема для создания модели установки
     PlantModelResponse,  # Схема ответа с данными модели
     MeasurementDataCreate,  # Схема для создания измерений
@@ -244,68 +245,53 @@ def get_model_visualization(
     }
 
 
-# POST-эндпоинт для выполнения балансировки с использованием сохранённых данных
-@app.post("/api/reconcile")
-async def reconcile_with_saved_data(
-        request: ReconcileRequest,  # Запрос: plant_model_id + period_name
-        db: Session = Depends(get_db)  # Сессия БД
+def calculation_payload(
+    request: ReconcileRequest | CalculationInput, db: Session = Depends(get_db)
 ):
-    """
-    Выполняет балансировку для сохранённой модели и измерений.
-    Загружает модель и измерения из БД, формирует запрос к solver-сервису.
-    """
+    """Для калькулятора используем входные данные, для периода подставляем показания из БД."""
+    if isinstance(request, CalculationInput):
+        return request.model_dump()
 
-    # 1. Загружаем модель установки из БД
-    model = db.query(PlantModel).filter(PlantModel.id == request.plant_model_id).first()
-    if not model:
-        raise HTTPException(status_code=404, detail="Модель не найдена")
+    model = get_plant_model(request.plant_model_id, db)
+    period = get_measurement_by_period(model.id, request.period_name, db)
+    values = {m["flow_id"]: m["value"] for m in period.measurements}
+    return {
+        "flows": [
+            {**flow, "measured_value": values.get(flow["id"], flow["measured_value"])}
+            for flow in model.flows
+        ],
+        "nodes": model.nodes,
+        "constraints": model.constraints,
+    }
 
-    # 2. Загружаем измерения за указанный период
-    measurement = db.query(MeasurementData).filter(
-        MeasurementData.plant_model_id == request.plant_model_id,
-        MeasurementData.period_name == request.period_name
-    ).first()
-    if not measurement:
-        raise HTTPException(status_code=404, detail="Данные за период не найдены")
 
-    # 3. Создаём словарь для быстрого поиска значений измерений по flow_id
-    #    measurements = [{"flow_id": "F1", "value": 100}, ...]
-    #    Превращаем в {"F1": 100, "F2": 200, ...}
-    measurements_dict = {m["flow_id"]: m["value"] for m in measurement.measurements}
+async def call_solver(operation, payload):
+    try:
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            response = await client.post(f"{SOLVER_URL}/api/v1/{operation}", json=payload)
+    except httpx.TimeoutException as exc:
+        raise HTTPException(504, "Сервис расчёта не ответил за 30 секунд") from exc
+    except httpx.RequestError as exc:
+        raise HTTPException(502, "Сервис расчёта недоступен") from exc
 
-    # 4. Обогащаем потоки измеренными значениями
-    flows_with_data = []
-    for flow in model.flows:
-        # Копируем словарь потока (чтобы не изменять оригинал)
-        flow_copy = flow.copy()
+    try:
+        result = response.json()
+    except ValueError as exc:
+        raise HTTPException(502, "Некорректный ответ сервиса расчёта") from exc
+    if not isinstance(result, dict):
+        raise HTTPException(502, "Некорректный ответ сервиса расчёта")
+    if response.status_code != 200:
+        raise HTTPException(response.status_code, result.get("detail", "Ошибка расчёта"))
+    return result
 
-        # Если для этого потока есть измерение в сохранённых данных
-        if flow["id"] in measurements_dict:
-            # Подставляем измеренное значение
-            flow_copy["measured_value"] = measurements_dict[flow["id"]]
-        # Если измерения нет, оставляем значение по умолчанию (из модели)
 
-        # Добавляем в список
-        flows_with_data.append(flow_copy)
+@app.post("/api/reconcile")
+async def reconcile(payload: dict = Depends(calculation_payload)):
+    """Сведение баланса по модели или по сохранённому периоду."""
+    return await call_solver("reconcile", payload)
 
-    # 5. Отправляем асинхронный HTTP-запрос к сервису балансировки
-    #    async with - контекстный менеджер для управления сессией httpx
-    async with httpx.AsyncClient() as client:
-        # POST-запрос к эндпоинту solver-сервиса
-        response = await client.post(
-            f"{SOLVER_URL}/api/v1/reconcile",  # URL solver-сервиса
-            json={  # Тело запроса в формате JSON
-                "flows": flows_with_data,  # Потоки с измерениями
-                "nodes": model.nodes,  # Узлы (структура)
-                "constraints": model.constraints  # Ограничения
-            },
-            timeout=30.0  # Таймаут 30 секунд
-        )
 
-        # 6. Обрабатываем ответ от solver-сервиса
-        if response.status_code != 200:
-            # Если произошла ошибка - пробрасываем её клиенту
-            raise HTTPException(status_code=response.status_code, detail=response.text)
-
-        # 7. Возвращаем результат балансировки клиенту
-        return response.json()
+@app.post("/api/detect-errors")
+async def detect_errors(payload: dict = Depends(calculation_payload)):
+    """Поиск грубых ошибок по модели или по сохранённому периоду."""
+    return await call_solver("detect-errors", payload)

@@ -45,3 +45,25 @@ def test_batch_endpoint(valid_payload):
     data = response.json()
     assert len(data["results"]) == 2
     assert data["results"][0]["status"] == "success"
+
+
+def test_detect_infeasible_restriction_single_and_batch(valid_payload):
+    impossible = dict(valid_payload, constraints=[
+        {"terms": [{"flow_id": "X1", "coefficient": 1}], "rhs": -1},
+    ])
+    url = "/api/v1/detect-errors"
+    response = client.post(url, json=impossible)
+    assert response.status_code == 400
+    assert "Поиск прерван" in response.json()["detail"]
+    response = client.post(url + "/batch", json={"tasks": [impossible, valid_payload]})
+    failed, ok = response.json()["results"]
+    assert failed["status"] == "failed" and failed["has_errors"] is None
+    assert ok["status"] == "success" and ok["has_errors"] is False
+
+
+@pytest.mark.parametrize("operation", ["reconcile", "detect-errors"])
+def test_constraint_must_reference_existing_flow(valid_payload, operation):
+    valid_payload["constraints"] = [{"terms": [{"flow_id": "unknown", "coefficient": 1}], "rhs": 4}]
+    response = client.post(f"/api/v1/{operation}", json=valid_payload)
+    assert response.status_code == 400
+    assert "unknown" in response.json()["detail"]

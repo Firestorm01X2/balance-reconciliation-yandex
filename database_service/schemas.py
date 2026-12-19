@@ -214,6 +214,13 @@ class MeasurementDataResponse(BaseModel):
 
 
 # Определяем схему для запроса на выполнение балансировки
+class CalculationInput(BaseModel):
+    """Модель с текущими показаниями для расчёта без записи в БД."""
+    flows: List[FlowBase]
+    nodes: List[NodeBase]
+    constraints: Optional[List[Dict]] = None
+
+
 class ReconcileRequest(BaseModel):
     """
     Pydantic-модель для запроса на балансировку с использованием

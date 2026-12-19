@@ -19,5 +19,7 @@ spec:
         ports:
         - containerPort: 8001
         env:
+        - name: SOLVER_URL
+          value: "http://backend-service:8000"
         - name: DATABASE_URL
           value: "postgresql://postgres:postgres@postgres-db:5432/balance_db"

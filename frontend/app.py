@@ -4,21 +4,55 @@ import requests
 import pandas as pd
 import os
 import plotly.graph_objects as go
-import json
 
-API_URL = os.environ.get('API_URL', 'http://backend-service:8000')
 DATABASE_SERVICE_URL = os.environ.get('DATABASE_SERVICE_URL', 'http://database-service:8001')
 
 st.set_page_config(layout="wide")
 st.title("⚖️ Сведение материального баланса")
 
-# Инициализация
+
+def reset_results():
+    st.session_state.result = None
+    st.session_state.errors = None
+
+
+def show_detection(result):
+    if result["status"] == "success" and result["has_errors"] is False:
+        st.success(result["message"])
+    else:
+        st.warning(result["message"])
+
+
+def calculate(operation, payload, source):
+    is_balance = operation == "reconcile"
+    target = "result" if is_balance else "errors"
+    st.session_state[target] = None
+    if not payload:
+        st.warning("Сначала выберите пример или модель")
+        return
+    try:
+        with st.spinner("Сведение баланса..." if is_balance else "Поиск грубых ошибок..."):
+            response = requests.post(f"{DATABASE_SERVICE_URL}/api/{operation}", json=payload, timeout=35)
+            result = response.json()
+    except requests.RequestException:
+        st.error("Не удалось получить ответ от сервиса данных. Повторите расчёт позже.")
+        return
+
+    if not response.ok:
+        st.error(result.get("detail", "Расчёт прерван"))
+        return
+    st.session_state[target] = result
+    st.session_state[target + "_source"] = source
+    if is_balance:
+        st.success("Баланс рассчитан. Откройте вкладку «Результаты» или «Графики».")
+    else:
+        show_detection(result)
+
+
 if 'data' not in st.session_state:
     st.session_state.data = None
 if 'result' not in st.session_state:
-    st.session_state.result = None
-if 'errors' not in st.session_state:
-    st.session_state.errors = None
+    reset_results()
 if 'models' not in st.session_state:
     st.session_state.models = []
 if 'periods' not in st.session_state:
@@ -36,7 +70,7 @@ with tab1:
     col1, col2, col3 = st.columns(3)
     
     with col1:
-        if st.button("📊 Пример 1", use_container_width=True):
+        if st.button("📊 Пример 1", use_container_width=True, on_click=reset_results):
             try:
                 response = requests.get(
                     f"{DATABASE_SERVICE_URL}/api/plant-models",
@@ -45,15 +79,15 @@ with tab1:
                 response.raise_for_status()
                 model = next(m for m in response.json() if m["version"] == 1)
                 st.session_state.data = {key: model[key] for key in ("flows", "nodes", "constraints")}
-                st.session_state.result = None
-                st.session_state.errors = None
+                st.session_state.example = model["name"]
                 st.success("Пример 1 загружен из БД по данным Excel.")
             except (requests.RequestException, StopIteration) as exc:
                 st.session_state.data = None
                 st.error(f"Пример 1 недоступен. Проверьте Database Service и загрузку seed. {exc}")
     
     with col2:
-        if st.button("📊 Пример 2", use_container_width=True):
+        if st.button("📊 Пример 2", use_container_width=True, on_click=reset_results):
+            st.session_state.example = "Пример 2"
             st.session_state.data = {
                 "flows": [
                     {"id": "X1", "name": "Входной поток", "measured_value": 10.005, "tolerance": 0.200},
@@ -81,7 +115,8 @@ with tab1:
             st.success("✅ Пример 2 загружен")
     
     with col3:
-        if st.button("📊 Пример 3", use_container_width=True):
+        if st.button("📊 Пример 3", use_container_width=True, on_click=reset_results):
+            st.session_state.example = "Пример 3"
             st.session_state.data = {
                 "flows": [
                     {"id": "X1", "name": "Входной поток", "measured_value": 10.005, "tolerance": 0.200},
@@ -114,68 +149,15 @@ with tab1:
     
     col_btn1, col_btn2 = st.columns(2)
     
+    if st.session_state.data:
+        st.caption(st.session_state.example)
     with col_btn1:
         if st.button("🧮 Рассчитать баланс", type="primary", use_container_width=True):
-            if st.session_state.data:
-                with st.spinner("Расчет..."):
-                    r = requests.post(f"{API_URL}/api/v1/reconcile", json=st.session_state.data)
-                    if r.status_code == 200:
-                        st.session_state.result = r.json()
-                        st.session_state.result_source = None
-                        st.success("✅ Баланс рассчитан!")
-                    else:
-                        st.error(f"Ошибка: {r.status_code}")
-            else:
-                st.warning("Сначала выберите пример")
-    
+            calculate("reconcile", st.session_state.data, st.session_state.get("example"))
+
     with col_btn2:
         if st.button("🔍 Найти грубые ошибки", use_container_width=True):
-            if st.session_state.data:
-                with st.spinner("Поиск..."):
-                    r = requests.post(f"{API_URL}/api/v1/detect-errors", json=st.session_state.data)
-                    if r.status_code == 200:
-                        st.session_state.errors = r.json()
-                        if st.session_state.errors.get('has_errors'):
-                            st.error(st.session_state.errors['message'])
-                        else:
-                            st.success(st.session_state.errors['message'])
-                    else:
-                        st.error(f"Ошибка: {r.status_code}")
-            else:
-                st.warning("Сначала выберите пример")
-
-# ================================================================
-# ВКЛАДКА 2: РЕЗУЛЬТАТЫ
-# ================================================================
-with tab2:
-    if st.session_state.result:
-        if st.session_state.get("result_source"):
-            st.caption(st.session_state.result_source)
-        df = pd.DataFrame(st.session_state.result['balanced_flows'])
-        st.dataframe(df, use_container_width=True)
-        if st.session_state.result.get("weighted_sum_squares") is not None:
-            st.metric("Сумма квадратов поправок в долях допуска",
-                      f"{st.session_state.result['weighted_sum_squares']:.8f}")
-        
-        if st.session_state.result.get('global_test') is not None:
-            st.metric("Глобальный тест (GTst)", f"{st.session_state.result['global_test']:.4f}")
-            st.caption("GTst ≤ 1 — данные согласованы. GTst > 1 — проверьте измерения.")
-    else:
-        st.info("Нет результатов. Нажмите 'Рассчитать баланс'")
-
-# ================================================================
-# ВКЛАДКА 3: ГРАФИКИ
-# ================================================================
-with tab3:
-    if st.session_state.result:
-        df = pd.DataFrame(st.session_state.result['balanced_flows'])
-        fig = go.Figure()
-        fig.add_trace(go.Bar(name="📊 Измерено", x=df['name'], y=df['original_value'], marker_color='lightblue'))
-        fig.add_trace(go.Bar(name="✅ Сбалансировано", x=df['name'], y=df['balanced_value'], marker_color='lightgreen'))
-        fig.update_layout(barmode='group', height=500)
-        st.plotly_chart(fig, use_container_width=True)
-    else:
-        st.info("Нет данных для отображения")
+            calculate("detect-errors", st.session_state.data, st.session_state.get("example"))
 
 # ================================================================
 # ВКЛАДКА 4: МОДЕЛЬ ЗАВОДА
@@ -185,12 +167,12 @@ with tab4:
     
     if st.button("📥 Загрузить модели из базы данных"):
         try:
-            r = requests.get(f"{DATABASE_SERVICE_URL}/api/plant-models")
-            if r.status_code == 200:
-                st.session_state.models = r.json()
-                st.success(f"Загружено {len(st.session_state.models)} моделей")
-        except Exception as e:
-            st.error(f"Ошибка: {e}")
+            r = requests.get(f"{DATABASE_SERVICE_URL}/api/plant-models", timeout=10)
+            r.raise_for_status()
+            st.session_state.models = r.json()
+            st.success(f"Загружено {len(st.session_state.models)} моделей")
+        except requests.RequestException:
+            st.error("Не удалось загрузить модели из базы данных.")
     
     if st.session_state.models:
         selected_model = st.selectbox(
@@ -208,7 +190,8 @@ with tab4:
             with st.expander("🔗 Узлы"):
                 st.json(selected_model['nodes'])
             
-            if st.button("📋 Использовать эту модель"):
+            if st.button("📋 Использовать эту модель", on_click=reset_results):
+                st.session_state.example = selected_model["name"]
                 st.session_state.data = {
                     "flows": selected_model['flows'],
                     "nodes": selected_model['nodes'],
@@ -223,9 +206,7 @@ with tab4:
 # ================================================================
 with tab5:
     st.header("💾 Данные измерений")
-    if st.session_state.pop("db_calculated", False):
-        st.success("Баланс рассчитан. Откройте вкладку «Результаты» или «Графики».")
-    
+
     if st.session_state.models:
         selected_model = st.selectbox(
             "Выберите модель",
@@ -236,13 +217,14 @@ with tab5:
         
         if selected_model:
             if st.button("📊 Загрузить периоды"):
+                st.session_state.periods = []
                 try:
-                    r = requests.get(f"{DATABASE_SERVICE_URL}/api/measurements/{selected_model['id']}")
-                    if r.status_code == 200:
-                        st.session_state.periods = r.json()
-                        st.success(f"Загружено {len(st.session_state.periods)} периодов")
-                except Exception as e:
-                    st.error(f"Ошибка: {e}")
+                    r = requests.get(f"{DATABASE_SERVICE_URL}/api/measurements/{selected_model['id']}", timeout=10)
+                    r.raise_for_status()
+                    st.session_state.periods = r.json()
+                    st.success(f"Загружено {len(st.session_state.periods)} периодов")
+                except requests.RequestException:
+                    st.error("Не удалось загрузить периоды для выбранной модели.")
             
             if st.session_state.periods and st.session_state.periods[0]["plant_model_id"] == selected_model["id"]:
                 selected_period = st.selectbox(
@@ -251,57 +233,69 @@ with tab5:
                     format_func=lambda x: f"{x['period_name']} ({x['timestamp'][:10]})"
                 )
                 
-                if selected_period and st.button("🧮 Рассчитать по данным из БД"):
-                    try:
-                        reconcile_data = {
-                            "plant_model_id": selected_model['id'],
-                            "period_name": selected_period['period_name']
-                        }
-                        r = requests.post(f"{DATABASE_SERVICE_URL}/api/reconcile", json=reconcile_data, timeout=30)
-                        if r.status_code == 200:
-                            st.session_state.result = r.json()
-                            st.session_state.result_source = f"{selected_model['name']} — {selected_period['period_name']}"
-                            st.session_state.db_calculated = True
-                            # Вкладки результатов и графиков уже отрисованы в этом проходе.
-                            st.rerun()
-                        else:
-                            st.error(f"Ошибка: {r.status_code}")
-                    except Exception as e:
-                        st.error(f"Ошибка: {e}")
+                payload = {
+                    "plant_model_id": selected_model["id"],
+                    "period_name": selected_period["period_name"],
+                }
+                source = f"{selected_model['name']} — {selected_period['period_name']}"
+                if st.button("🧮 Рассчитать по данным из БД"):
+                    calculate("reconcile", payload, source)
+                if st.button("🔍 Найти грубые ошибки за период"):
+                    calculate("detect-errors", payload, source)
     else:
         st.info("Сначала загрузите модели на вкладке 'Модель завода'")
 
-# ================================================================
-# ВКЛАДКА 6: ГРУБЫЕ ОШИБКИ
-# ================================================================
+# Оба способа расчёта обновляют состояние до отрисовки результатов.
+with tab2:
+    if st.session_state.result:
+        if st.session_state.get("result_source"):
+            st.caption(st.session_state.result_source)
+        df = pd.DataFrame(st.session_state.result['balanced_flows'])
+        st.dataframe(df, use_container_width=True)
+        st.metric("Максимальная невязка после сведения", f"{st.session_state.result['max_disbalance']:.3g}")
+        if st.session_state.result.get("weighted_sum_squares") is not None:
+            st.metric("Сумма квадратов поправок в долях допуска",
+                      f"{st.session_state.result['weighted_sum_squares']:.8f}")
+
+        if st.session_state.result.get('global_test') is not None:
+            st.metric("Глобальный тест (GTst)", f"{st.session_state.result['global_test']:.4f}")
+            st.caption("GTst ≤ 1 — данные согласованы. GTst > 1 — проверьте измерения.")
+    else:
+        st.info("Нет результатов. Нажмите 'Рассчитать баланс'")
+
+with tab3:
+    if st.session_state.result:
+        df = pd.DataFrame(st.session_state.result['balanced_flows'])
+        fig = go.Figure()
+        fig.add_trace(go.Bar(name="📊 Измерено", x=df['name'], y=df['original_value'], marker_color='lightblue'))
+        fig.add_trace(go.Bar(name="✅ Сбалансировано", x=df['name'], y=df['balanced_value'], marker_color='lightgreen'))
+        fig.update_layout(barmode='group', height=500)
+        st.plotly_chart(fig, use_container_width=True)
+    else:
+        st.info("Нет данных для отображения")
+
 with tab6:
     st.header("🔍 Грубые ошибки в измерениях")
-    
     if st.session_state.errors:
         err = st.session_state.errors
-        
-        if err.get('has_errors'):
-            st.error("🚨 ОБНАРУЖЕНЫ ГРУБЫЕ ОШИБКИ!")
-            
-            suspicious = err.get('suspicious_flows', [])
-            for flow in suspicious:
-                st.markdown("---")
-                st.subheader(f"🔴 Поток {flow['id']}: {flow['name']}")
-                
-                col1, col2 = st.columns(2)
-                with col1:
-                    st.metric("📊 Показание датчика", f"{flow['measured_value']:.3f}")
-                    st.metric("⚙️ Допустимая погрешность", f"±{flow['tolerance']:.3f}")
-                with col2:
-                    correct_val = flow.get('balanced_value', flow['measured_value'] * 0.1)
-                    st.metric("✅ Должно быть примерно", f"{correct_val:.3f}")
-                    if correct_val != 0:
-                        ratio = flow['measured_value'] / correct_val
-                        st.metric("📈 Превышение", f"в {ratio:.0f} раз")
-                
-                st.warning(f"💡 Вероятная проблема: датчик на потоке {flow['id']} показывает значение {flow['measured_value']:.1f}, что значительно выше нормы!")
-        else:
-            st.success(f"✅ {err['message']}")
+        st.caption(st.session_state.errors_source)
+        show_detection(err)
+        if err["suspicious_flows"]:
+            st.caption(
+                "Оценки взяты из последнего расчёта. При нескольких сбоях метод может указать "
+                "на исправный датчик. Проверьте показания по независимым данным."
+            )
+        for flow in err["suspicious_flows"]:
+            st.subheader(f"Поток {flow['id']}: {flow['name']}")
+            measured = flow["measured_value"]
+            estimate = flow["balanced_value"]
+            col1, col2 = st.columns(2)
+            with col1:
+                st.metric("Показание датчика", f"{measured:.3f}")
+                st.metric("Допустимая погрешность", f"±{flow['tolerance']:.3f}")
+            with col2:
+                st.metric("Оценка после сведения", f"{estimate:.3f}")
+                st.metric("Поправка к показанию", f"{estimate - measured:+.3f}")
     else:
-        st.info("📌 Нажмите кнопку 'Найти грубые ошибки' в калькуляторе")
+        st.info("Запустите поиск в калькуляторе или выберите период на вкладке «Данные».")
 

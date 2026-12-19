@@ -1,5 +1,5 @@
 import numpy as np
-from scipy.optimize import minimize, Bounds
+from scipy.optimize import Bounds
 from scipy import stats
 from scipy.linalg import pinv
 from typing import List, Dict, Optional
@@ -44,11 +44,11 @@ class BalanceSolver:
         Aeq = self._build_matrix_cached(nodes, flow_ids, n)
         beq = np.zeros(len(nodes))
 
-        inv_tols = np.zeros(n)
-        for i, tol in enumerate(tols):
-            if tol > 0:
-                inv_tols[i] = 1.0 / tol
-
+        if not n or not (nodes or constraints):
+            return {'status': 'failed', 'message': 'Нужны потоки и хотя бы одно уравнение баланса'}
+        if not np.all(np.isfinite(tols) & (tols > 0)):
+            return {'status': 'failed', 'message': 'Допуски измерений должны быть положительными'}
+        inv_tols = 1.0 / tols
         H = np.diag(inv_tols ** 2)
         f = -H @ x0
 
@@ -89,13 +89,13 @@ class BalanceSolver:
                         'relative_error': abs(result.x[i] - x0[i]) / x0[i] * 100 if x0[i] != 0 else 0
                     })
 
-                gt_result = self._calc_global_test(Aeq, x0, tols)
+                gt_result = self._calc_global_test(Aeq, beq, x0, tols)
 
                 return to_python({
                     'status': 'success',
                     'balanced_flows': balanced_flows,
                     'weighted_sum_squares': float(np.sum(((result.x - x0) * inv_tols) ** 2)),
-                    'max_disbalance': 0.0,
+                    'max_disbalance': float(np.max(np.abs(Aeq @ result.x - beq))),
                     'iterations': result.nit,
                     'method': self.strategy.get_name(),
                     'global_test': gt_result['GTst'],
@@ -109,168 +109,113 @@ class BalanceSolver:
         except Exception as e:
             return {'status': 'error', 'message': str(e)}
 
-    def _calc_global_test(self, Aeq, x0, tolerances):
-        n = len(x0)
-        m = Aeq.shape[0]
-        coef_delta = 1.96
-        xStd = np.array(tolerances) / coef_delta
-        xSigma = np.diag(xStd ** 2)
-        r = Aeq @ x0
-        V = Aeq @ xSigma @ Aeq.T
-
-        try:
-            GT_original = float(r.T @ pinv(V) @ r)
-        except:
-            GT_original = 0.0
-
-        alpha = 0.05
-        degrees_of_freedom = m
-        GT_limit = float(stats.chi2.ppf(1 - alpha, degrees_of_freedom))
-
-        if GT_original == 0 and GT_limit == 0:
-            GTst = 0.0
-        else:
-            GTst = GT_original / GT_limit
-
-        is_consistent = GT_original <= GT_limit
-
+    def _calc_global_test(self, Aeq, beq, x0, tolerances):
+        # Проверяем исходные измерения по тем же уравнениям, что и при оптимизации.
+        residual = Aeq @ x0 - beq
+        variances = (tolerances / 1.96) ** 2
+        covariance = (Aeq * variances) @ Aeq.T
+        inverse, rank = pinv(covariance, return_rank=True)
+        if not rank:
+            raise ValueError("Глобальный тест не определён для нулевого ранга")
+        statistic = float(residual.T @ inverse @ residual)
+        if not np.isfinite(statistic):
+            raise ValueError("Не удалось вычислить глобальный тест")
+        limit = float(stats.chi2.ppf(0.95, rank))
         return {
-            'GTst': GTst,
-            'GT_original': GT_original,
-            'GT_limit': GT_limit,
-            'degrees_of_freedom': degrees_of_freedom,
-            'is_consistent': is_consistent,
+            'GTst': statistic / limit,
+            'GT_original': statistic,
+            'GT_limit': limit,
+            'degrees_of_freedom': rank,
+            'is_consistent': statistic <= limit,
         }
 
-    def _calculate_standardized_residuals(self, Aeq, x0, tolerances, balanced_flows):
-        coef_delta = 1.96
-        sigma = np.array(tolerances) / coef_delta
-        x_balanced = np.array([f['balanced_value'] for f in balanced_flows])
-        residuals = x0 - x_balanced
-        standardized_residuals = residuals / sigma
-        return to_python(standardized_residuals)
-
     def find_gross_errors_full(self, flows, nodes, constraints=None, max_iterations=5):
-        """
-
-        """
-
-        # Делаем копии входных данных, чтобы не мутировать оригинальные объекты
-        #
+        """На каждой итерации уменьшаем вес наиболее подозрительного измерения."""
+        if max_iterations < 1:
+            raise ValueError("Число итераций должно быть положительным")
         current_flows = [flow.copy() for flow in flows]
-        current_nodes = [node.copy() for node in nodes]
+        history = []
+        suspects = {}
 
-        all_results = []
-        suspicious_flows = []  # накопленный список найденных подозрительных потоков
-        found_flow_ids = set()  # ID уже найденных потоков (защита от повторного добавления)
-
-        for iteration in range(max_iterations):
-            # Решаем задачу балансировки на текущем  наборе данных
-            result = self.solve(current_flows, current_nodes, constraints)
-
-            # Если решатель не смог отработать  прекращаем поиск
+        for iteration in range(1, max_iterations + 1):
+            result = self.solve(current_flows, nodes, constraints)
             if result['status'] != 'success':
-                break
+                return {
+                    'status': result['status'],
+                    'message': f"Поиск прерван на итерации {iteration}. {result['message']}",
+                    'iterations': len(history),
+                    'iteration_details': history,
+                    'is_consistent_final': None,
+                    'final_gtst': None,
+                    'suspicious_flows': list(suspects.values()),
+                }
 
-            # Глобальный тест: > 1.0 означает наличие грубых ошибок
-            gtst = result.get('global_test', 1.0)
-
-            # Формируем результат текущей итерации
-            iteration_result = {
-                'iteration': iteration + 1,
-                'gtst': gtst,
-                'is_consistent': result.get('is_consistent', True),
-                'balanced_flows': result.get('balanced_flows', []),
-                'suspicious_in_this_iteration': []
+            balanced = result['balanced_flows']
+            step = {
+                'iteration': iteration,
+                'gtst': result['global_test'],
+                'is_consistent': result['is_consistent'],
+                'balanced_flows': balanced,
+                'suspicious_in_this_iteration': [],
             }
-
-            # Если gtst <= 1.0 — данные согласованы, искать больше нечего
-            if gtst <= 1.0:
-                iteration_result['message'] = 'Данные согласованы'
-                all_results.append(iteration_result)
+            history.append(step)
+            if step['is_consistent']:
+                step['message'] = 'Данные согласованы'
                 break
 
-            # --- Вычисление невязок для поиска самого "плохого" потока ---
-
-            # Матрица ограничений (кэшируется, чтобы не пересчитывать одинаковые наборы)
-            balanced_flows = result['balanced_flows']
-            Aeq = self._build_matrix_cached(
-                current_nodes,
-                [f['id'] for f in current_flows],
-                len(current_flows)
-            )
-            # Вектор измеренных значений и вектор допусков
-            x0 = np.array([f['measured_value'] for f in current_flows])
-            tols = np.array([f['tolerance'] for f in current_flows])
-
-            # Стандартизированные невязки: показывают, насколько сильно
-            # каждый поток отклоняется от сбалансированного значения
-            # с учётом его допуска
-            standardized_residuals = self._calculate_standardized_residuals(
-                Aeq, x0, tols, balanced_flows
-            )
-
-            # Берём поток с максимальной по модулю невязкой
-            max_idx = np.argmax(np.abs(standardized_residuals))
-            max_residual = standardized_residuals[max_idx]
-            threshold = 2.5  # порог подозрительности
-
-            if abs(max_residual) > threshold:
-                # Поток действительно подозрительный — запоминаем его
-                flow_id = current_flows[max_idx]['id']
-
-                # Добавляем в список только если ещё не находили избегаем дублей
-                if flow_id not in found_flow_ids:
-                    found_flow_ids.add(flow_id)
-                    suspicious_flow = current_flows[max_idx].copy()
-                    suspicious_flow['standardized_residual'] = float(max_residual)
-                    suspicious_flow['iteration_found'] = iteration + 1
-                    suspicious_flows.append(suspicious_flow)
-
-                # Сохраняем информацию об итерации
-                iteration_result['suspicious_in_this_iteration'] = [{
-                    'id': flow_id,
-                    'standardized_residual': float(max_residual),
-                    'iteration': iteration + 1
-                }]
-                iteration_result['message'] = f'Найден подозрительный поток: {flow_id}'
-
-                # Отключаемпоток от поиска: сильно увеличиваем допуск,
-                # чтобы он перестал влиять на gtst и невязки на следующих итерациях
-                current_flows[max_idx]['tolerance'] = current_flows[max_idx]['tolerance'] * 10
-            else:
-                # Ни один поток не превысил порог считаем поиск завершённым
-                iteration_result['message'] = 'Подозрительных потоков не найдено'
-                all_results.append(iteration_result)
+            tolerances = np.array([f['tolerance'] for f in current_flows])
+            corrections = np.array([f['correction'] for f in balanced])
+            residuals = -corrections / (tolerances / 1.96)
+            index = np.argmax(np.abs(residuals))
+            residual = float(residuals[index])
+            if abs(residual) <= 2.5:
+                step['message'] = 'Не удалось локализовать источник невязки'
                 break
 
-            all_results.append(iteration_result)
+            flow = current_flows[index]
+            flow_id = flow['id']
+            if flow_id not in suspects:
+                suspects[flow_id] = dict(flow, standardized_residual=residual, iteration_found=iteration)
+            step['suspicious_in_this_iteration'] = [{
+                'id': flow_id, 'standardized_residual': residual, 'iteration': iteration,
+            }]
+            step['message'] = f'Найден подозрительный поток: {flow_id}'
+            flow['tolerance'] *= 10
 
-        # Возвращаем
-        return to_python({
-            'suspicious_flows': suspicious_flows,
-            'iterations': len(all_results),
-            'final_gtst': all_results[-1]['gtst'] if all_results else 1.0,
-            'is_consistent_final': all_results[-1]['is_consistent'] if all_results else True,
-            'iteration_details': all_results
-        })
+        # В последнем сведении учтены изменения весов предыдущих итераций.
+        for flow in history[-1]['balanced_flows']:
+            if flow['id'] in suspects:
+                suspects[flow['id']]['balanced_value'] = flow['balanced_value']
+
+        return {
+            'status': 'success' if history[-1]['is_consistent'] else 'inconclusive',
+            'suspicious_flows': list(suspects.values()),
+            'iterations': len(history),
+            'final_gtst': history[-1]['gtst'],
+            'is_consistent_final': history[-1]['is_consistent'],
+            'iteration_details': history,
+        }
+
     def detect_gross_errors(self, flows, nodes, constraints=None):
-        result = self.find_gross_errors_full(flows, nodes, constraints, max_iterations=5)
-
-        if result['suspicious_flows']:
-            return to_python({
-                'has_errors': True,
-                'suspicious_flows': result['suspicious_flows'],
-                'message': f"Обнаружено {len(result['suspicious_flows'])} подозрительных измерений",
-                'details': result
-            })
+        result = self.find_gross_errors_full(flows, nodes, constraints)
+        suspects = result['suspicious_flows']
+        if result['status'] in ('failed', 'error'):
+            message = result['message']
+            has_errors = None
+        elif not result['is_consistent_final']:
+            message = "Измерения остаются несогласованными. Проверьте данные и ограничения."
+            has_errors = True if suspects else None
         else:
-            return to_python({
-                'has_errors': False,
-                'suspicious_flows': [],
-                'message': "Грубых ошибок не обнаружено",
-                'details': result
-            })
+            has_errors = bool(suspects)
+            message = (f"Подозрительных измерений: {len(suspects)}" if suspects
+                       else "Грубых ошибок не обнаружено")
+        return {
+            'status': result['status'],
+            'has_errors': has_errors,
+            'suspicious_flows': suspects,
+            'message': message,
+            'details': result,
+        }
 
     def _build_matrix(self, nodes: List[Dict], flow_ids: List[str], n: int):
         m = len(nodes)
