@@ -1,0 +1,6 @@
+[
+  {"period_name": "[demo] Смена 1 · Эталон"},
+  {"period_name": "[demo] Смена 2 · Погрешности измерений", "noise_seed": 42},
+  {"period_name": "[demo] Смена 3 · Ошибка одного датчика", "offsets": {"X1": 3}},
+  {"period_name": "[demo] Смена 4 · Ошибки двух датчиков", "offsets": {"X1": 3, "X5": 2}}
+]

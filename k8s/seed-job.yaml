@@ -1,0 +1,22 @@
+---
+# Source: balance-seed/templates/job.yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: balance-seed-1
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 420
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      containers:
+        - name: seed
+          image: "balance-seed:1"
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: DATABASE_SERVICE_URL
+              value: "http://database-service:8001"
+            - name: NO_PROXY
+              value: "database-service"

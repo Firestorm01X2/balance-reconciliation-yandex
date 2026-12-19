@@ -8,6 +8,7 @@ from repositories.measurement_repository import MeasurementRepository
 # Импортируем Session из SQLAlchemy ORM для аннотации типа сессии
 # Session используется как тип для параметра db в эндпоинтах
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
 
 # Импортируем List из typing для аннотации списков в response_model
 from typing import List
@@ -67,6 +68,19 @@ def health():
     return {"status": "healthy"}  # Возвращаем JSON с полем status
 
 
+def save_record(db, record):
+    db.add(record)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        if getattr(exc.orig, "pgcode", None) == "23505":
+            raise HTTPException(status_code=409, detail="Запись уже существует") from exc
+        raise
+    db.refresh(record)
+    return record
+
+
 # POST-эндпоинт для создания новой модели технологической установки
 # response_model=PlantModelResponse - автоматическая валидация и сериализация ответа
 @app.post("/api/plant-models", response_model=PlantModelResponse)
@@ -94,29 +108,18 @@ def create_plant_model(
         constraints=model.constraints or []  # Ограничения (если есть, иначе пустой список)
     )
 
-    # Добавляем объект в сессию (помечаем для вставки в БД)
-    db.add(db_model)
-
-    # Фиксируем транзакцию - сохраняем изменения в базе данных
-    db.commit()
-
-    # Обновляем объект из БД (получаем сгенерированные поля, например id)
-    db.refresh(db_model)
-
-    # Возвращаем модель (автоматически преобразуется в PlantModelResponse)
-    return db_model
+    return save_record(db, db_model)
 
 
 # GET-эндпоинт для получения списка всех моделей установок
 # response_model=List[PlantModelResponse] - возвращаем список моделей
 @app.get("/api/plant-models", response_model=List[PlantModelResponse])
-def get_plant_models(db: Session = Depends(get_db)):
-    """
-    Возвращает список всех сохранённых моделей установок.
-    """
-    # db.query(PlantModel) - создаём запрос к таблице PlantModel
-    # .all() - выполняем запрос и возвращаем все строки
-    return db.query(PlantModel).all()
+def get_plant_models(db: Session = Depends(get_db), name: str | None = None):
+    """Возвращает модели установок с необязательным фильтром по точному имени."""
+    query = db.query(PlantModel)
+    if name is not None:
+        query = query.filter(PlantModel.name == name)
+    return query.all()
 
 
 # GET-эндпоинт для получения конкретной модели по ID
@@ -168,16 +171,7 @@ def create_measurement(
         measurements=measurement.measurements  # Список измерений (хранится как JSON)
     )
 
-    # Добавляем в сессию
-    db.add(db_measurement)
-
-    # Сохраняем в БД
-    db.commit()
-
-    # Обновляем объект (получаем id и timestamp)
-    db.refresh(db_measurement)
-
-    return db_measurement
+    return save_record(db, db_measurement)
 
 
 # GET-эндпоинт для получения всех измерений для модели

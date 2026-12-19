@@ -1,0 +1,3 @@
+image: balance-seed:1
+imagePullPolicy: IfNotPresent
+databaseServiceUrl: http://database-service:8001

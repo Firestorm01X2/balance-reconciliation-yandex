@@ -1,5 +1,5 @@
 # Импортируем create_engine - функцию для создания движка базы данных
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 
 # Импортируем sessionmaker (фабрика сессий) и Session (тип сессии)
 # sessionmaker - класс для создания конфигурируемой фабрики сессий
@@ -90,4 +90,15 @@ def init_db():
     # create_all проверяет, какие таблицы уже существуют, и создаёт отсутствующие
     # bind=engine - указываем движок, с которым работать
     # В результате в БД будут созданы таблицы для всех унаследованных от Base моделей
-    Base.metadata.create_all(bind=engine)
+    with engine.begin() as connection:
+        Base.metadata.create_all(bind=connection)
+        # create_all не добавляет индексы к таблицам из уже существующего тома.
+        # Уникальность нужна только для учебных записей, включая параллельные Job.
+        connection.execute(text("""
+            CREATE UNIQUE INDEX IF NOT EXISTS uq_demo_model
+            ON plant_models (name, version) WHERE name LIKE '[demo] %'
+        """))
+        connection.execute(text("""
+            CREATE UNIQUE INDEX IF NOT EXISTS uq_demo_period
+            ON measurement_data (plant_model_id, period_name) WHERE period_name LIKE '[demo] %'
+        """))

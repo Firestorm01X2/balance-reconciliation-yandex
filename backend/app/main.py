@@ -82,6 +82,7 @@ async def reconcile_balance(request: BalanceRequest):
     return BalanceResponse(
         status=result['status'],
         balanced_flows=[BalancedFlow(**f) for f in result['balanced_flows']],
+        weighted_sum_squares=result['weighted_sum_squares'],
         max_disbalance=result['max_disbalance'],
         iterations=result['iterations'],
         global_test=result.get('global_test'),

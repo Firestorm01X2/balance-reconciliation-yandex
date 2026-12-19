@@ -37,30 +37,20 @@ with tab1:
     
     with col1:
         if st.button("📊 Пример 1", use_container_width=True):
-            st.session_state.data = {
-                "flows": [
-                    {"id": "X1", "name": "Входной поток", "measured_value": 10.005, "tolerance": 0.200},
-                    {"id": "X2", "name": "Поток 2", "measured_value": 3.033, "tolerance": 0.121},
-                    {"id": "X3", "name": "Поток 3", "measured_value": 6.831, "tolerance": 0.683},
-                    {"id": "X4", "name": "Поток 4", "measured_value": 1.985, "tolerance": 0.040},
-                    {"id": "X5", "name": "Поток 5", "measured_value": 5.093, "tolerance": 0.102},
-                    {"id": "X6", "name": "Поток 6", "measured_value": 4.057, "tolerance": 0.081},
-                    {"id": "X7", "name": "Поток 7", "measured_value": 0.991, "tolerance": 0.020}
-                ],
-                "nodes": [
-                    {"id": "N1", "name": "Узел 1", "equations": [
-                        {"flow_id": "X1", "sign": 1}, {"flow_id": "X2", "sign": -1}, {"flow_id": "X3", "sign": -1}
-                    ]},
-                    {"id": "N2", "name": "Узел 2", "equations": [
-                        {"flow_id": "X3", "sign": 1}, {"flow_id": "X4", "sign": -1}, {"flow_id": "X5", "sign": -1}
-                    ]},
-                    {"id": "N3", "name": "Узел 3", "equations": [
-                        {"flow_id": "X5", "sign": 1}, {"flow_id": "X6", "sign": -1}, {"flow_id": "X7", "sign": -1}
-                    ]}
-                ],
-                "constraints": []
-            }
-            st.success("✅ Пример 1 загружен")
+            try:
+                response = requests.get(
+                    f"{DATABASE_SERVICE_URL}/api/plant-models",
+                    params={"name": "[demo] Excel · Пример 1"}, timeout=10,
+                )
+                response.raise_for_status()
+                model = next(m for m in response.json() if m["version"] == 1)
+                st.session_state.data = {key: model[key] for key in ("flows", "nodes", "constraints")}
+                st.session_state.result = None
+                st.session_state.errors = None
+                st.success("Пример 1 загружен из БД по данным Excel.")
+            except (requests.RequestException, StopIteration) as exc:
+                st.session_state.data = None
+                st.error(f"Пример 1 недоступен. Проверьте Database Service и загрузку seed. {exc}")
     
     with col2:
         if st.button("📊 Пример 2", use_container_width=True):
@@ -131,6 +121,7 @@ with tab1:
                     r = requests.post(f"{API_URL}/api/v1/reconcile", json=st.session_state.data)
                     if r.status_code == 200:
                         st.session_state.result = r.json()
+                        st.session_state.result_source = None
                         st.success("✅ Баланс рассчитан!")
                     else:
                         st.error(f"Ошибка: {r.status_code}")
@@ -158,11 +149,17 @@ with tab1:
 # ================================================================
 with tab2:
     if st.session_state.result:
+        if st.session_state.get("result_source"):
+            st.caption(st.session_state.result_source)
         df = pd.DataFrame(st.session_state.result['balanced_flows'])
         st.dataframe(df, use_container_width=True)
+        if st.session_state.result.get("weighted_sum_squares") is not None:
+            st.metric("Сумма квадратов поправок в долях допуска",
+                      f"{st.session_state.result['weighted_sum_squares']:.8f}")
         
-        if st.session_state.result.get('global_test'):
+        if st.session_state.result.get('global_test') is not None:
             st.metric("Глобальный тест (GTst)", f"{st.session_state.result['global_test']:.4f}")
+            st.caption("GTst ≤ 1 — данные согласованы. GTst > 1 — проверьте измерения.")
     else:
         st.info("Нет результатов. Нажмите 'Рассчитать баланс'")
 
@@ -226,6 +223,8 @@ with tab4:
 # ================================================================
 with tab5:
     st.header("💾 Данные измерений")
+    if st.session_state.pop("db_calculated", False):
+        st.success("Баланс рассчитан. Откройте вкладку «Результаты» или «Графики».")
     
     if st.session_state.models:
         selected_model = st.selectbox(
@@ -245,7 +244,7 @@ with tab5:
                 except Exception as e:
                     st.error(f"Ошибка: {e}")
             
-            if st.session_state.periods:
+            if st.session_state.periods and st.session_state.periods[0]["plant_model_id"] == selected_model["id"]:
                 selected_period = st.selectbox(
                     "Выберите период",
                     options=st.session_state.periods,
@@ -261,7 +260,10 @@ with tab5:
                         r = requests.post(f"{DATABASE_SERVICE_URL}/api/reconcile", json=reconcile_data, timeout=30)
                         if r.status_code == 200:
                             st.session_state.result = r.json()
-                            st.success("✅ Баланс рассчитан по данным из БД!")
+                            st.session_state.result_source = f"{selected_model['name']} — {selected_period['period_name']}"
+                            st.session_state.db_calculated = True
+                            # Вкладки результатов и графиков уже отрисованы в этом проходе.
+                            st.rerun()
                         else:
                             st.error(f"Ошибка: {r.status_code}")
                     except Exception as e:

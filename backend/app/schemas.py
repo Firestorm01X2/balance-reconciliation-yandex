@@ -189,6 +189,9 @@ class BalanceResponse(BaseModel):
     # Обязательное поле
     balanced_flows: List[BalancedFlow]
 
+    # Сумма квадратов поправок, делённых на допуски (Excel, лист «2», C34).
+    weighted_sum_squares: float
+
     # Максимальная невязка балансов (должна быть близка к 0 для успешного решения)
     # Обязательное поле
     max_disbalance: float

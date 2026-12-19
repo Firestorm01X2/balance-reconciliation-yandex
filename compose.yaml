@@ -48,9 +48,20 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+  seed:
+    build: ./seed
+    depends_on:
+      database-service:
+        condition: service_healthy
+    environment:
+      DATABASE_SERVICE_URL: http://database-service:8001
+      NO_PROXY: database-service
+    restart: "no"
   frontend:
     build: ./frontend
     depends_on:
+      seed:
+        condition: service_completed_successfully
       backend-service:
         condition: service_healthy
       database-service:

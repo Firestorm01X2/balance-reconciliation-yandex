@@ -1,0 +1,5 @@
+apiVersion: v2
+name: balance-seed
+description: Загрузка учебных моделей и смен в работающий Database Service
+type: application
+version: 0.1.0

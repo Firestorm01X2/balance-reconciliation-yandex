@@ -94,6 +94,7 @@ class BalanceSolver:
                 return to_python({
                     'status': 'success',
                     'balanced_flows': balanced_flows,
+                    'weighted_sum_squares': float(np.sum(((result.x - x0) * inv_tols) ** 2)),
                     'max_disbalance': 0.0,
                     'iterations': result.nit,
                     'method': self.strategy.get_name(),
