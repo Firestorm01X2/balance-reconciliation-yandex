@@ -1,0 +1,72 @@
+name: balance-yandex-local
+services:
+  postgres-db:
+    image: postgres:15
+    environment:
+      POSTGRES_DB: balance_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: "${BALANCE_DB_PASSWORD:-demo_local_only}"
+    volumes:
+      - balance_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "balance_db"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  backend-service:
+    build: ./backend
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      NO_PROXY: "localhost,127.0.0.1,backend-service,database-service,postgres-db"
+      no_proxy: "localhost,127.0.0.1,backend-service,database-service,postgres-db"
+      SOLVER_MAX_WORKERS: "2"
+      OPENBLAS_NUM_THREADS: "1"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  database-service:
+    build: ./database_service
+    depends_on:
+      postgres-db:
+        condition: service_healthy
+      backend-service:
+        condition: service_healthy
+    environment:
+      NO_PROXY: "localhost,127.0.0.1,backend-service,database-service,postgres-db"
+      no_proxy: "localhost,127.0.0.1,backend-service,database-service,postgres-db"
+      DATABASE_URL: "postgresql://postgres:${BALANCE_DB_PASSWORD:-demo_local_only}@postgres-db:5432/balance_db"
+      SOLVER_URL: http://backend-service:8000
+      ALL_PROXY: ""
+      all_proxy: ""
+    ports:
+      - "127.0.0.1:8001:8001"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8001/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  frontend:
+    build: ./frontend
+    depends_on:
+      backend-service:
+        condition: service_healthy
+      database-service:
+        condition: service_healthy
+    environment:
+      NO_PROXY: "localhost,127.0.0.1,backend-service,database-service,postgres-db"
+      no_proxy: "localhost,127.0.0.1,backend-service,database-service,postgres-db"
+      API_URL: http://backend-service:8000
+      DATABASE_SERVICE_URL: http://database-service:8001
+      STREAMLIT_BROWSER_GATHER_USAGE_STATS: "false"
+    ports:
+      - "127.0.0.1:8501:8501"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8501/_stcore/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+volumes:
+  balance_data:

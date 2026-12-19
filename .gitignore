@@ -1,0 +1,24 @@
+# Виртуальное окружение
+.venv/
+venv/
+
+# Кэш Python
+__pycache__/
+*.pyc
+*.pyo
+
+# PyCharm
+.idea/
+*.bak
+*.save
+
+
+# Логи
+*.log
+
+# Системные файлы
+.DS_Store
+
+# Локальные результаты тестов и профилирования
+.pytest_cache/
+scripts/profiling/results/*.prof
