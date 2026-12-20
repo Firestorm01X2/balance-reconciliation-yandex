@@ -1,1 +1,3 @@
+scripts/deploy.sh text eol=lf
 scripts/ci/*.sh text eol=lf
+scripts/checks/*.sh text eol=lf

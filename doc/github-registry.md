@@ -87,7 +87,7 @@ unset KEY_FILE KEY_DIR
 yc cloud-registry artifact list --registry-id "${YC_REGISTRY_ID:?}"
 ```
 
-Проверьте общий тег у `balance-backend`, `balance-database-service`, `balance-frontend` и `balance-seed`. Первую запись подтвердит именно успешная публикация. Обновление приложения в кластере выполняется отдельно.
+Проверьте общий тег у `balance-backend`, `balance-database-service`, `balance-frontend` и `balance-seed`. После успешной публикации перейдите к [обновлению приложения из WSL](ci-cd.md#обновление-из-wsl).
 
 ## Отключение и ротация
 

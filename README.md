@@ -4,6 +4,8 @@
 
 [GitHub Actions](.github/workflows/ci.yml) проверяет Python, Terraform и Helm, затем собирает четыре Docker-образа. [Настройка CI/CD](doc/ci-cd.md) и [публикация в Cloud Registry с JSON-ключом из GitHub Environment](doc/github-registry.md). По умолчанию публикация и деплой выключены.
 
+После успешной публикации в `main` [обновите существующий стенд из WSL](doc/ci-cd.md#обновление-из-wsl). Из корня проекта выполните `bash scripts/deploy.sh --check` для проверки без изменений или `bash scripts/deploy.sh` для обновления с тестом и откатом при ошибке.
+
 ## Локальный запуск с учебными данными
 
 Из корня проекта выполните
