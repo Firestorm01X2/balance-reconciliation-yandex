@@ -27,6 +27,11 @@ curl() {
   case "${!#}" in
     */commits/main) jq -n --arg sha "$sha" '{sha:$sha}' ;;
     */ci.yml/runs\?*)
+      if [[ "$scenario" == github-down || "$scenario" == github-retry && ! -f "$work/retry" ]]; then
+        touch "$work/retry"
+        echo 'partial response'
+        return 28
+      fi
       jq -n --arg sha "$sha" '{workflow_runs:[{head_sha:$sha,status:"completed",conclusion:"success",id:12}]}' ;;
     */runs/12/jobs)
       jq -n '{jobs:[{name:"publish / Publish four images",conclusion:(if env.scenario=="skipped" then "skipped" else "success" end)}]}' ;;
@@ -51,7 +56,19 @@ kubectl() {
   [[ "$KUBECONFIG" == "$HOME/.kube/balance-yc.yaml" && "$*" == *"--context balance-yc"* ]] || return 1
   case "$1" in
     config) if [[ "$scenario" == mismatch ]]; then echo https://other; else echo https://yc; fi ;;
-    --context) [[ "$*" == *"get secret balance-postgres"* ]] ;;
+    --context)
+      if [[ "$*" == *"get pod balance-check"* ]]; then
+        jq -n --arg sha "$sha" '{
+          status:{phase:(if env.scenario == "pod-running" then "Running" else "Failed" end)},
+          spec:{containers:[{image:("registry.yandexcloud.net/registry/balance-seed:git-"+$sha)}]}}'
+      else
+        if [[ "$scenario" == preview && ! -f "$work/secret-retry" ]]; then
+          touch "$work/secret-retry"
+          echo 'TLS handshake timeout' >&2
+          return 1
+        fi
+        [[ "$*" == *"get secret balance-postgres"* ]]
+      fi ;;
     *) return 1 ;;
   esac
 }
@@ -63,13 +80,28 @@ helm() {
     upgrade)
       [[ "$*" == *"images.tag=git-$sha"* && "$*" == *"images.registry=registry.yandexcloud.net/registry"* ]] &&
       [[ "$*" == *"--kube-context balance-yc -n balance"* && "$scenario" != upgrade-error ]] ;;
-    test) [[ "$scenario" != test-error ]] ;;
+    test) [[ "$scenario" == success || "$scenario" == github-retry ]] ;;
+    status)
+      if [[ "$scenario" == status-down || "$scenario" == status-retry && ! -f "$work/status-retry" ]]; then
+        touch "$work/status-retry"
+        echo 'http2: client connection lost' >&2
+        return 1
+      fi
+      jq -n --arg sha "$sha" '{
+        version:(if env.scenario=="wrong-release" then 9 else 8 end),
+        info:{status:"deployed"},
+        config:{images:{tag:("git-"+$sha),registry:"registry.yandexcloud.net/registry"}},
+        hooks:[{name:"balance-check",events:["test"],last_run:{
+          phase:(if env.scenario=="status-retry" then "Succeeded"
+                 elif env.scenario=="unknown" then "Running" else "Failed" end)}}]}' ;;
     rollback) [[ "$2 $3" == "balance 7" ]] ;;
     *) return 1 ;;
   esac
 }
 docker() { echo "unexpected docker" >>"$trace"; return 1; }
-export -f git terraform curl yc kubectl helm docker
+sleep() { :; }
+export work
+export -f git terraform curl yc kubectl helm docker sleep
 
 check_case() {
   local scenario=$1 expected=$2 result=ok
@@ -84,11 +116,16 @@ check_case() {
   echo "OK $scenario"
 }
 
-for issue in skipped missing mismatch stopped; do
+for issue in skipped missing mismatch stopped github-down; do
   check_case "$issue" error
   if grep -Eq '^(upgrade|rollback|test) ' "$trace"; then exit 1; fi
 done
+grep -q 'Статус публикации неизвестен' "$work/output"
+if grep -q 'ещё нет успешного запуска' "$work/output"; then exit 1; fi
+check_case github-retry ok
+grep -q '^test balance ' "$trace"
 check_case preview ok --check
+grep -q 'TLS handshake timeout' "$work/output"
 grep -q '^upgrade .*--dry-run=server' "$trace"
 if grep -Eq '^(rollback|test) ' "$trace"; then exit 1; fi
 check_case success ok
@@ -97,6 +134,16 @@ grep -q '^test balance ' "$trace"
 if grep -q '^rollback ' "$trace"; then exit 1; fi
 check_case upgrade-error error
 grep -q '^upgrade .*--atomic' "$trace"
+[[ $(grep -c '^upgrade ' "$trace") == 1 ]]
 if grep -Eq '^(rollback|test) ' "$trace"; then exit 1; fi
 check_case test-error error
 grep -q '^rollback balance 7 ' "$trace"
+check_case status-retry ok
+[[ $(grep -c '^status balance ' "$trace") == 2 ]]
+[[ $(grep -c '^test balance ' "$trace") == 1 ]]
+if grep -q '^rollback ' "$trace"; then exit 1; fi
+for issue in status-down wrong-release unknown pod-running; do
+  check_case "$issue" error
+  grep -q '^status balance ' "$trace"
+  if grep -q '^rollback ' "$trace"; then exit 1; fi
+done
