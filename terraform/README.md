@@ -61,7 +61,7 @@ nano terraform.tfvars
 | Ресурсы | Количество | Назначение |
 | --- | ---: | --- |
 | Сеть и подсеть | 2 | Зона `ru-central1-a`, подсеть `10.128.0.0/24`. Подам выделено `10.96.0.0/16`, сервисам — `10.112.0.0/16` |
-| [Группы безопасности](https://yandex.cloud/ru/docs/managed-kubernetes/operations/connect/security-groups) | 3 | Общие служебные правила, API мастера и трафик узлов. Входящие SSH и NodePort из интернета закрыты |
+| [Группы безопасности](https://yandex.cloud/ru/docs/managed-kubernetes/operations/connect/security-groups) | 3 | Общие служебные правила, API мастера и трафик узлов. Входящие SSH и NodePort из интернета по умолчанию закрыты. `public_frontend_enabled = true` открывает только TCP 30080 для [демонстрации Streamlit](../doc/yandex-cloud-wsl.md#временная-ссылка-для-проверяющего) |
 | Сервисные аккаунты | 2 | Отдельные аккаунты кластера и рабочих узлов без статических ключей |
 | Назначения ролей | 3 | Кластеру выдаются `k8s.clusters.agent` и `vpc.publicAdmin` в каталоге, узлам — `cloud-registry.artifacts.puller` только на созданный реестр |
 | Cloud Registry | 1 | Локальный реестр Docker для образов приложения |

@@ -5,6 +5,7 @@ images:
   tag: local
   pullPolicy: IfNotPresent
 imagePullSecrets: []
+frontendNodePort: false
 
 solver:
   workers: 2

@@ -4,6 +4,7 @@
 {{- range $component, $app := .Values.apps }}
 {{- $ctx := dict "root" $ "component" $component }}
 {{- $labels := include "balance.selector" $ctx }}
+{{- $nodePort := and (eq $component "frontend") $.Values.frontendNodePort }}
 ---
 apiVersion: v1
 kind: Service
@@ -12,12 +13,18 @@ metadata:
   labels:
     {{- $labels | nindent 4 }}
 spec:
+  {{- if $nodePort }}
+  type: NodePort
+  {{- end }}
   selector:
     {{- $labels | nindent 4 }}
   ports:
     - name: http
       port: {{ $app.port }}
       targetPort: http
+      {{- if $nodePort }}
+      nodePort: 30080
+      {{- end }}
 ---
 apiVersion: apps/v1
 kind: Deployment

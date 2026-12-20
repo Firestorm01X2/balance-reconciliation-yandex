@@ -15,11 +15,17 @@ variables {
   folder_name              = "training-folder"
   admin_ipv4               = "192.0.2.1"
   github_publisher_enabled = false
+  public_frontend_enabled  = false
   github_repository        = null
 }
 
 run "single_node" {
   command = plan
+
+  assert {
+    condition     = length(yandex_vpc_security_group.nodes.ingress) == 1
+    error_message = "По умолчанию вход на узлы разрешён только из сетей подов и сервисов."
+  }
 
   assert {
     condition = (
@@ -39,6 +45,23 @@ run "single_node" {
   assert {
     condition     = yandex_cloudregistry_registry_iam_member.pull.role == "cloud-registry.artifacts.puller"
     error_message = "Узлам нужен доступ только на скачивание образов из реестра."
+  }
+}
+
+run "public_frontend" {
+  # У mock_provider поля правил полностью известны только после apply.
+  command = apply
+  variables {
+    public_frontend_enabled = true
+  }
+  assert {
+    condition = (
+      length(yandex_vpc_security_group.nodes.ingress) == 2 &&
+      length([for rule in yandex_vpc_security_group.nodes.ingress : rule
+        if rule.protocol == "TCP" && rule.port == 30080 && contains(rule.v4_cidr_blocks, "0.0.0.0/0")
+      ]) == 1
+    )
+    error_message = "Для демонстрации добавляется только TCP 30080 на рабочих узлах."
   }
 }
 

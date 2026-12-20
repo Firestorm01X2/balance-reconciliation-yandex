@@ -8,6 +8,8 @@ images:
 postgres:
   existingSecret: balance-postgres
   size: 10Gi
+# TCP 30080 на рабочих узлах. Вход из интернета регулирует Terraform.
+frontendNodePort: true
 # Включите после выбора контроллера и настройки DNS/TLS.
 ingress:
   enabled: false

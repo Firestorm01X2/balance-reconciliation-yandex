@@ -9,6 +9,9 @@ zone               = "ru-central1-a"
 kubernetes_version = "1.35"
 node_count         = 1
 
+# Включайте только для демонстрации после проверки NodePort у balance-frontend.
+# public_frontend_enabled = true
+
 # Шаг 4.4. Для входа с JSON-ключом включите только аккаунт публикации.
 # github_publisher_enabled = true
 

@@ -23,6 +23,13 @@ variable "admin_ipv4" {
   }
 }
 
+variable "public_frontend_enabled" {
+  description = "Разрешить публичный доступ к Streamlit через TCP 30080 на рабочих узлах на время проверки."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
 variable "zone" {
   description = "Зона для мастера, подсети и группы узлов."
   type        = string

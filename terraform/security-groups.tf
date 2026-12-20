@@ -65,6 +65,16 @@ resource "yandex_vpc_security_group" "nodes" {
   name       = "${local.prefix}-nodes"
   network_id = yandex_vpc_network.main.id
 
+  dynamic "ingress" {
+    for_each = var.public_frontend_enabled ? [30080] : []
+    content {
+      description    = "Streamlit frontend NodePort"
+      protocol       = "TCP"
+      port           = ingress.value
+      v4_cidr_blocks = ["0.0.0.0/0"]
+    }
+  }
+
   ingress {
     protocol       = "ANY"
     v4_cidr_blocks = [local.pod_cidr, local.service_cidr]

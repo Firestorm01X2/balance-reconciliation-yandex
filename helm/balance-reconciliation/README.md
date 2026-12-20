@@ -81,6 +81,8 @@ Remove-Item -LiteralPath "$env:TEMP/balance-local.yaml" -ErrorAction SilentlyCon
 
 ## 5. Профиль Yandex Cloud
 
+Параметр `frontendNodePort: true` в профиле Yandex Cloud назначает сервису frontend порт `30080` на узлах. Внутренний порт сервиса остаётся `8501`. Доступ из интернета регулирует [отдельное правило Terraform](../../doc/yandex-cloud-wsl.md#временная-ссылка-для-проверяющего). Для k3d параметр по умолчанию выключен.
+
 Профиль [values-yandex.yaml](values-yandex.yaml) предполагает подготовленные кластер, реестр, доступ узлов к образам, StorageClass по умолчанию и Secret `balance-postgres` с ключом `password` в namespace приложения. Имя Secret меняется через `postgres.existingSecret`. При необходимости укажите `imagePullSecrets` и `postgres.storageClass`. Образы в реестре должны называться `balance-backend`, `balance-database-service`, `balance-frontend` и `balance-seed` с общим тегом.
 
 До настройки контроллера, DNS и TLS облачный Ingress выключен. Для публикации предусмотрены `ingress.enabled`, `ingress.className`, `ingress.host`, `ingress.annotations` и `ingress.tls`. Облачное развёртывание использует отдельный профиль без локальных переопределений.
