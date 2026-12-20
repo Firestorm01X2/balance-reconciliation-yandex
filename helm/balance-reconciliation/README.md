@@ -1,6 +1,6 @@
 # Учебный стенд в Kubernetes
 
-Для Ubuntu в WSL 2 откройте [пошаговую инструкцию для Bash](WSL.md). Ниже приведены команды для PowerShell.
+Для Ubuntu в WSL 2 выберите [локальный запуск в k3d](README-WSL.md) или [развёртывание в Yandex Cloud](../../doc/yandex-cloud-wsl.md). Ниже приведены команды для PowerShell.
 
 Все команды выполняются в PowerShell 7 из корня репозитория. Нужны Docker с Linux-контейнерами, kubectl, k3d и Helm в PATH. Локальная проверка выполнена с k3d 5.8.3, K3s 1.31.5 и Helm 3.17.3. K3d используется только для локального тестирования. Целевая облачная платформа — Managed Service for Kubernetes.
 

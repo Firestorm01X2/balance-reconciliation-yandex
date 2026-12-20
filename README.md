@@ -73,7 +73,8 @@ python -m unittest -v seed.test_seed
 
 [Единый чарт](helm/balance-reconciliation/) разворачивает PostgreSQL, солвер, Database Service, Streamlit и загрузчик учебных данных.
 
-- [WSL 2 и Bash — развёртывание в k3d, проверка, масштабирование и откат](helm/balance-reconciliation/WSL.md)
+- [Yandex Cloud из WSL 2 — от Terraform и публикации образов до проверки приложения и удаления стенда](doc/yandex-cloud-wsl.md)
+- [WSL 2 и Bash — развёртывание в k3d, проверка, масштабирование и откат](helm/balance-reconciliation/README-WSL.md)
 - [PowerShell 7 — развёртывание в k3d и настройки профиля Yandex Cloud](helm/balance-reconciliation/README.md)
 - [Terraform в WSL — проверка плана для Managed Kubernetes и Cloud Registry](terraform/README.md)
 
