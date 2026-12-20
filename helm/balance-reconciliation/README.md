@@ -88,7 +88,7 @@ Remove-Item -LiteralPath "$env:TEMP/balance-local.yaml" -ErrorAction SilentlyCon
 Пример проверки с условным именем реестра без создания ресурсов в облаке:
 
 ```powershell
-helm lint $chart --strict -f "$chart/values-yandex.yaml" --set-string images.registry=cr.yandex/example --set-string images.tag=demo
+helm lint $chart --strict -f "$chart/values-yandex.yaml" --set-string images.registry=registry.yandexcloud.net/example --set-string images.tag=demo
 ```
 
 Для установки передайте реальный префикс реестра и тег. Устанавливайте чарт через Helm, чтобы при повторных запусках работал поиск существующего Secret. Не публикуйте вывод `helm template` с локальным сгенерированным паролем.

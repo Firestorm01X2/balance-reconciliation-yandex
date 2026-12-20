@@ -1,0 +1,10 @@
+# Замените примеры перед использованием. Идентификаторы можно получить через yc config get.
+cloud_id    = "replace-with-cloud-id"
+folder_id   = "replace-with-folder-id"
+folder_name = "cloud-school-pXXXX"
+
+# Адрес для проверки плана. Перед развёртыванием укажите свой внешний IPv4.
+admin_ipv4         = "192.0.2.1"
+zone               = "ru-central1-a"
+kubernetes_version = "1.35"
+node_count         = 1

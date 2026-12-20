@@ -22,3 +22,20 @@ __pycache__/
 # Локальные результаты тестов и профилирования
 .pytest_cache/
 scripts/profiling/results/*.prof
+
+# Terraform — локальные параметры, состояние и планы
+**/.terraform/
+*.tfstate
+*.tfstate.*
+.terraform.tfstate.lock.info
+*.tfvars
+*.tfvars.json
+*.tfplan
+*.tfplan.*
+terraform/tfplan
+terraform/crash*.log
+terraform/override.tf
+terraform/*_override.tf
+terraform/*.pem
+terraform/*.key
+terraform/*key*.json

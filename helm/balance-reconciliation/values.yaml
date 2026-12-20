@@ -1,4 +1,4 @@
-# Общий префикс репозитория без имени образа, например cr.yandex/<registry-id>.
+# Общий префикс репозитория без имени образа, например registry.yandexcloud.net/<registry-id>.
 images:
   requireRegistry: false
   registry: ""

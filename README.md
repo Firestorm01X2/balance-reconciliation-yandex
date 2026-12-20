@@ -75,6 +75,7 @@ python -m unittest -v seed.test_seed
 
 - [WSL 2 и Bash — развёртывание в k3d, проверка, масштабирование и откат](helm/balance-reconciliation/WSL.md)
 - [PowerShell 7 — развёртывание в k3d и настройки профиля Yandex Cloud](helm/balance-reconciliation/README.md)
+- [Terraform в WSL — проверка плана для Managed Kubernetes и Cloud Registry](terraform/README.md)
 
 Если кластер k3d уже подготовлен по инструкции и образы импортированы, весь стенд устанавливается из корня проекта одной командой PowerShell.
 
