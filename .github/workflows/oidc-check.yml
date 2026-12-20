@@ -1,0 +1,41 @@
+name: Check Yandex Cloud OIDC
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    # GitHub включает ветку в sub только у заданий без environment.
+    permissions:
+      id-token: write
+    env:
+      YC_PUBLISHER_SA_ID: ${{ vars.YC_PUBLISHER_SA_ID }}
+      YC_REGISTRY_ID: ${{ vars.YC_REGISTRY_ID }}
+    steps:
+      - name: Exchange GitHub OIDC token and check the Docker registry
+        shell: bash
+        run: |
+          set -euo pipefail
+          : "${YC_PUBLISHER_SA_ID:?Set repository variable YC_PUBLISHER_SA_ID}"
+          : "${YC_REGISTRY_ID:?Set repository variable YC_REGISTRY_ID}"
+
+          # Токены передаются через stdin и не сохраняются в outputs или файлах.
+          printf 'Authorization: Bearer %s\n' "$ACTIONS_ID_TOKEN_REQUEST_TOKEN" |
+            curl -fsS --header @- --get "$ACTIONS_ID_TOKEN_REQUEST_URL" \
+              --data-urlencode "audience=https://github.com/$GITHUB_REPOSITORY" |
+            jq -ejr '.value | select(type == "string" and length > 0)' |
+            curl -fsS https://auth.yandex.cloud/oauth/token \
+              --data-urlencode 'grant_type=urn:ietf:params:oauth:grant-type:token-exchange' \
+              --data-urlencode 'requested_token_type=urn:ietf:params:oauth:token-type:access_token' \
+              --data-urlencode 'subject_token_type=urn:ietf:params:oauth:token-type:id_token' \
+              --data-urlencode "audience=$YC_PUBLISHER_SA_ID" \
+              --data-urlencode 'subject_token@-' |
+            jq -er '.access_token | select(type == "string" and length > 0) | "Authorization: Bearer " + .' |
+            curl -fsS --header @- "https://registry.api.cloud.yandex.net/cloud-registry/v1/registries/$YC_REGISTRY_ID" |
+            jq -e --arg id "$YC_REGISTRY_ID" '.id == $id and .kind == "DOCKER" and .status == "ACTIVE"' >/dev/null
+          echo "OIDC exchange succeeded. The Docker registry is accessible and active."

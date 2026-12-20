@@ -2,7 +2,7 @@
 
 ## CI/CD
 
-[GitHub Actions](.github/workflows/ci.yml) проверяет Python, Terraform и Helm, затем собирает четыре Docker-образа. [Первый запуск и подключение деплоя в Yandex Cloud](doc/ci-cd.md). До настройки выделенного runner публикация и деплой выключены.
+[GitHub Actions](.github/workflows/ci.yml) проверяет Python, Terraform и Helm, затем собирает четыре Docker-образа. [Настройка CI/CD](doc/ci-cd.md) и [публикация в Cloud Registry с JSON-ключом из GitHub Environment](doc/github-registry.md). По умолчанию публикация и деплой выключены.
 
 ## Локальный запуск с учебными данными
 

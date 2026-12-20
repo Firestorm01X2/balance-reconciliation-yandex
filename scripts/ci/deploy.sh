@@ -47,16 +47,7 @@ yc iam create-token | jq -Rc '{Username:"iam",Secret:.}'
 HELPER
   chmod 700 "$cfg/docker-credential-balance-yc"
   export PATH="$cfg:$PATH" DOCKER_CONFIG="$cfg"
-  for component in backend database-service frontend seed; do
-    image="balance-$component:$tag"
-    built=$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")
-    if [[ "$built" != "$revision" ]]; then
-      echo "Image revision mismatch: $image" >&2
-      exit 1
-    fi
-    docker tag "$image" "$registry/$image"
-    docker push "$registry/$image"
-  done
+  bash scripts/ci/push-images.sh "$revision"
 )
 
 helm upgrade --install balance "$chart" "${target[@]}" \

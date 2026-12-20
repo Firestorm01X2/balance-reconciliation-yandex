@@ -1,24 +1,29 @@
 # CI/CD через GitHub Actions
 
-После отправки [workflow](../.github/workflows/ci.yml) в GitHub откройте **Actions → CI/CD**. Для первого запуска достаточно включённых GitHub Actions. Успешный запуск с выключенным CD покажет пять зелёных заданий и пропущенное задание `Publish and deploy balance`.
+После отправки [workflow](../.github/workflows/ci.yml) в GitHub откройте **Actions → CI/CD**. По умолчанию выполняются пять заданий проверок и сборки. Публикация и деплой пропускаются.
 
 | Событие | Тесты, Terraform, Helm, сборка четырёх образов | Публикация и деплой |
 | --- | --- | --- |
 | Push в рабочую ветку | Да | Нет |
 | Pull request | Да | Нет |
-| Push в `main`, включая merge | Да | При включённом CD |
-| Actions → CI/CD → Run workflow | Да | Только для `main` при включённом CD |
+| Push в `main`, включая merge | Да | Публикация при `BALANCE_PUBLISH_ENABLED=true`. Если `BALANCE_CD_ENABLED=true`, вместо неё выполняется публикация с деплоем на выделенном runner |
+| Actions → CI/CD → Run workflow | Да | Только для `main` при `BALANCE_CD_ENABLED=true` |
+| Actions → Check Yandex Cloud Registry → Run workflow | Нет | Только проверка доступа из `main`, без публикации |
 
 Фильтров по изменённым файлам нет. Push в ветку открытого PR может запустить обе проверки. В Cloud Registry старые версии сохраняются.
 
 ## Проверки и сборка
 
 - [Скрипт тестов](../scripts/ci/test-python.sh) запускает `backend/tests`, `database_service/tests` и `seed.test_seed` в отдельных окружениях Python 3.11. Сервисам требуются разные версии зависимостей.
-- Terraform проверяет формат, инициализирует провайдер по lock-файлу, выполняет `validate` и четыре теста с имитацией провайдера. У CI нет доступа к локальному состоянию Terraform. Инфраструктурой управляют отдельно.
+- Terraform проверяет формат, инициализирует провайдер по lock-файлу, выполняет `validate` и тесты с имитацией провайдера. У CI нет доступа к локальному состоянию Terraform. Инфраструктурой управляют отдельно.
 - Helm проверяет и рендерит локальный и облачный профили.
 - После успешных проверок [скрипт сборки](../scripts/ci/build.sh) берёт исходники через `git archive` и собирает `balance-backend`, `balance-database-service`, `balance-frontend` и `balance-seed` для Linux amd64. Общий тег — `git-<полный SHA>`. При включённом CD для `main` GitHub передаёт архив этих образов на runner деплоя.
 
-## Подключить автоматический деплой
+## Шаги 4.4 и 4.5. Проверить доступ и включить публикацию
+
+Настройте [JSON-ключ в окружении GitHub и проверьте доступ](github-registry.md). После проверки включите переменную репозитория `BALANCE_PUBLISH_ENABLED=true`. Оставьте `BALANCE_CD_ENABLED` выключенным. При следующем push в `main` сборка передаст архив четырёх образов [заданию публикации](../.github/workflows/registry.yml) на GitHub-hosted runner. Кластер и релиз Helm останутся без изменений.
+
+## Альтернативный деплой через выделенный runner
 
 Уже должны существовать [облачный стенд](yandex-cloud-wsl.md), namespace `balance` и Secret `balance-postgres` с ключом `password`. Используйте тот же Secret, что и при первом запуске БД. Настройку runner и переменных выполняет администратор GitHub.
 

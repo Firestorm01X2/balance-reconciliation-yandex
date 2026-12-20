@@ -10,14 +10,26 @@ mock_provider "yandex" {
 }
 
 variables {
-  folder_id   = "b1g00000000000000001"
-  cloud_id    = "b1g00000000000000002"
-  folder_name = "training-folder"
-  admin_ipv4  = "192.0.2.1"
+  folder_id                = "b1g00000000000000001"
+  cloud_id                 = "b1g00000000000000002"
+  folder_name              = "training-folder"
+  admin_ipv4               = "192.0.2.1"
+  github_publisher_enabled = false
+  github_repository        = null
 }
 
 run "single_node" {
   command = plan
+
+  assert {
+    condition = (
+      length(yandex_iam_workload_identity_oidc_federation.github) == 0 &&
+      length(yandex_iam_service_account.publisher) == 0 &&
+      length(yandex_iam_workload_identity_federated_credential.github) == 0 &&
+      length(yandex_cloudregistry_registry_iam_member.push) == 0
+    )
+    error_message = "По умолчанию стенд не должен выдавать доступ GitHub."
+  }
 
   assert {
     condition     = yandex_kubernetes_node_group.workers.scale_policy[0].fixed_scale[0].size == 1
@@ -55,4 +67,64 @@ run "reject_open_api" {
     admin_ipv4 = "0.0.0.0/0"
   }
   expect_failures = [var.admin_ipv4]
+}
+
+run "github_publisher_without_federation" {
+  command = plan
+  variables {
+    github_publisher_enabled = true
+  }
+
+  assert {
+    condition = (
+      length(yandex_iam_workload_identity_oidc_federation.github) == 0 &&
+      length(yandex_iam_workload_identity_federated_credential.github) == 0 &&
+      output.github_oidc_subject == null &&
+      length(yandex_iam_service_account.publisher) == 1 &&
+      yandex_iam_service_account.publisher["main"].folder_id == var.folder_id &&
+      length(yandex_cloudregistry_registry_iam_member.push) == 1 &&
+      yandex_cloudregistry_registry_iam_member.push["main"].role == "cloud-registry.artifacts.pusher"
+    )
+    error_message = "Для JSON-ключа нужны только publisher и роль на реестре."
+  }
+}
+
+run "github_main_only" {
+  command = plan
+  variables {
+    github_repository = {
+      owner         = "Example"
+      owner_id      = "123"
+      name          = "demo-app"
+      repository_id = "456"
+    }
+  }
+
+  assert {
+    condition = (
+      yandex_iam_workload_identity_oidc_federation.github["main"].issuer == "https://token.actions.githubusercontent.com" &&
+      yandex_iam_workload_identity_oidc_federation.github["main"].jwks_url == "https://token.actions.githubusercontent.com/.well-known/jwks" &&
+      yandex_iam_workload_identity_oidc_federation.github["main"].audiences == toset(["https://github.com/Example/demo-app"]) &&
+      output.github_oidc_subject == "repo:Example@123/demo-app@456:ref:refs/heads/main"
+    )
+    error_message = "Доверие должно совпадать с aud и точным immutable subject ветки main."
+  }
+
+  assert {
+    condition     = yandex_cloudregistry_registry_iam_member.push["main"].role == "cloud-registry.artifacts.pusher"
+    error_message = "Издателю нужна роль pusher на реестре."
+  }
+}
+
+run "reject_injected_subject" {
+  command = plan
+  variables {
+    github_repository = {
+      owner         = "Example"
+      owner_id      = "123"
+      name          = "demo-app:pull_request"
+      repository_id = "456"
+    }
+  }
+  expect_failures = [var.github_repository]
 }

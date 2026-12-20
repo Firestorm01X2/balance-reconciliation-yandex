@@ -76,8 +76,11 @@ jobs:
       - run: bash scripts/ci/build.sh
         env:
           IMAGE_ARCHIVE: ${{ runner.temp }}/balance-images.tar
-      - name: Upload build for deployment
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.BALANCE_CD_ENABLED == 'true'
+      - name: Upload build for publication or deployment
+        if: >-
+          github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
+          (vars.BALANCE_CD_ENABLED == 'true' ||
+           (github.event_name == 'push' && vars.BALANCE_PUBLISH_ENABLED == 'true'))
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: images-${{ github.sha }}
@@ -85,6 +88,15 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           overwrite: true
+
+  publish:
+    needs: images
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      vars.BALANCE_PUBLISH_ENABLED == 'true' && vars.BALANCE_CD_ENABLED != 'true'
+    uses: ./.github/workflows/registry.yml
+    secrets:
+      YC_SA_JSON_CREDENTIALS: ${{ secrets.YC_SA_JSON_CREDENTIALS }}
 
   deploy:
     name: Publish and deploy balance

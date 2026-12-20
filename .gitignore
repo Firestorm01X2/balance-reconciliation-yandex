@@ -39,3 +39,7 @@ terraform/*_override.tf
 terraform/*.pem
 terraform/*.key
 terraform/*key*.json
+
+# Авторизованные ключи сервисных аккаунтов Yandex Cloud
+yc-publisher*.json
+yc-sa-key*.json

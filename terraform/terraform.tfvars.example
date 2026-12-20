@@ -8,3 +8,14 @@ admin_ipv4         = "192.0.2.1"
 zone               = "ru-central1-a"
 kubernetes_version = "1.35"
 node_count         = 1
+
+# Шаг 4.4. Для входа с JSON-ключом включите только аккаунт публикации.
+# github_publisher_enabled = true
+
+# Альтернатива с OIDC. Этот блок также включает аккаунт публикации.
+# github_repository = {
+#   owner         = "example-owner"
+#   owner_id      = "123456"
+#   name          = "example-repository"
+#   repository_id = "987654"
+# }

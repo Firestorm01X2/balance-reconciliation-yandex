@@ -1,0 +1,88 @@
+name: Check Yandex Cloud Registry
+
+on:
+  workflow_dispatch:
+  workflow_call:
+    secrets:
+      YC_SA_JSON_CREDENTIALS:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  registry:
+    name: ${{ github.event_name == 'push' && 'Publish four images' || 'Check registry access' }}
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'push' && vars.BALANCE_PUBLISH_ENABLED == 'true' && vars.BALANCE_CD_ENABLED != 'true'))
+    runs-on: ubuntu-24.04
+    environment: balance-registry
+    timeout-minutes: 20
+    env:
+      YC_REGISTRY_ID: ${{ vars.YC_REGISTRY_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'push'
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: github.event_name == 'push'
+        with:
+          name: images-${{ github.sha }}
+          path: ${{ runner.temp }}
+      - name: Load the four images built by CI
+        if: github.event_name == 'push'
+        run: docker load --input "$RUNNER_TEMP/balance-images.tar"
+
+      - name: Validate registry and publisher before authentication
+        shell: bash
+        env:
+          YC_PUBLISHER_SA_ID: ${{ vars.YC_PUBLISHER_SA_ID }}
+          YC_SA_JSON_CREDENTIALS: ${{ secrets.YC_SA_JSON_CREDENTIALS }}
+        run: |
+          set -euo pipefail
+          : "${YC_REGISTRY_ID:?Set YC_REGISTRY_ID}" "${YC_PUBLISHER_SA_ID:?Set YC_PUBLISHER_SA_ID}"
+          : "${YC_SA_JSON_CREDENTIALS:?Set YC_SA_JSON_CREDENTIALS}"
+          [[ "$YC_REGISTRY_ID" =~ ^[a-z0-9]+$ ]]
+          if ! jq -es --arg sa "$YC_PUBLISHER_SA_ID" '
+            length == 1 and (.[0] | .service_account_id == $sa and
+              (.id | type == "string" and length > 0) and
+              (.private_key | contains("-----BEGIN PRIVATE KEY-----")))
+          ' <<< "$YC_SA_JSON_CREDENTIALS" >/dev/null 2>&1; then
+            echo "Invalid JSON key or wrong publisher account" >&2
+            exit 1
+          fi
+      - name: Get a masked IAM token
+        id: iam
+        uses: yc-actions/yc-iam-token@5966c246d18b1f8bd02e98f7cfeb57f880f6afdc # v1.2.0
+        with:
+          yc-sa-json-credentials: ${{ secrets.YC_SA_JSON_CREDENTIALS }}
+          mask-token: 'true'
+      - name: Verify the active Docker registry
+        shell: bash
+        env:
+          IAM_TOKEN: ${{ steps.iam.outputs.token }}
+        run: |
+          set -euo pipefail
+          printf 'Authorization: Bearer %s\n' "${IAM_TOKEN:?Missing IAM token}" |
+            curl -fsS --header @- "https://registry.api.cloud.yandex.net/cloud-registry/v1/registries/$YC_REGISTRY_ID" |
+            jq -e --arg id "$YC_REGISTRY_ID" '.id == $id and .kind == "DOCKER" and .status == "ACTIVE"' >/dev/null
+          echo "The Docker registry is accessible and active."
+
+      - name: Publish images to Cloud Registry
+        if: github.event_name == 'push'
+        shell: bash
+        env:
+          IAM_TOKEN: ${{ steps.iam.outputs.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          DOCKER_CONFIG=$(mktemp -d)
+          export DOCKER_CONFIG
+          trap 'rm -f -- "$DOCKER_CONFIG/config.json"; rmdir -- "$DOCKER_CONFIG"' EXIT
+          printf '%s' "${IAM_TOKEN:?Missing IAM token}" |
+            docker login registry.yandexcloud.net --username iam --password-stdin
+          unset IAM_TOKEN
+          bash scripts/ci/push-images.sh "$GITHUB_SHA"

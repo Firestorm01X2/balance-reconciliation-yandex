@@ -45,3 +45,31 @@ variable "node_count" {
     error_message = "Количество узлов должно быть целым положительным числом."
   }
 }
+
+variable "github_publisher_enabled" {
+  description = "Создать аккаунт публикации и выдать права на реестр без обязательной OIDC-федерации. Ключ создаётся вне Terraform."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
+variable "github_repository" {
+  description = "Репозиторий GitHub с immutable subject для публикации из main. Без него OIDC отключён."
+  type = object({
+    owner         = string
+    owner_id      = string
+    name          = string
+    repository_id = string
+  })
+  default = null
+
+  validation {
+    condition = var.github_repository == null ? true : (
+      can(regex("^[A-Za-z0-9-]+$", var.github_repository.owner)) &&
+      can(regex("^[A-Za-z0-9_.-]+$", var.github_repository.name)) &&
+      can(regex("^[1-9][0-9]*$", var.github_repository.owner_id)) &&
+      can(regex("^[1-9][0-9]*$", var.github_repository.repository_id))
+    )
+    error_message = "Укажите логин владельца, имя репозитория без пути и их положительные числовые ID из GitHub API."
+  }
+}
