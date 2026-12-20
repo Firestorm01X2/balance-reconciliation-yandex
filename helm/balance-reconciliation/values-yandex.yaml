@@ -1,0 +1,13 @@
+# Перед установкой передайте images.registry и images.tag из CI/CD.
+# PostgreSQL использует StorageClass кластера по умолчанию.
+images:
+  requireRegistry: true
+  registry: ""
+  tag: ""
+  pullPolicy: Always
+postgres:
+  existingSecret: balance-postgres
+  size: 10Gi
+# Включите после выбора контроллера и настройки DNS/TLS.
+ingress:
+  enabled: false

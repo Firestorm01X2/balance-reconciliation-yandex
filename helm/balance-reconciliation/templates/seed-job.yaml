@@ -1,0 +1,33 @@
+{{- if .Values.seed.enabled }}
+{{- $ctx := dict "root" . "component" "seed" }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "balance.name" . }}-seed-{{ .Release.Revision }}
+  labels:
+    {{- include "balance.selector" $ctx | nindent 4 }}
+spec:
+  backoffLimit: {{ .Values.seed.backoffLimit }}
+  activeDeadlineSeconds: {{ .Values.seed.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels:
+        {{- include "balance.selector" $ctx | nindent 8 }}
+    spec:
+      {{- include "balance.pod" . | nindent 6 }}
+      restartPolicy: Never
+      containers:
+        - name: seed
+          image: {{ include "balance.image" $ctx | quote }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          env:
+            {{- range $key := list "DATABASE_SERVICE_URL" "NO_PROXY" }}
+            - name: {{ $key }}
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "balance.name" $ }}-config
+                  key: {{ $key }}
+            {{- end }}
+          resources:
+            {{- toYaml .Values.seed.resources | nindent 12 }}
+{{- end }}

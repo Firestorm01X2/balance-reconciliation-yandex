@@ -1,0 +1,10 @@
+# k3d с Traefik и импортированными локальными образами.
+images:
+  pullPolicy: Never
+postgres:
+  storageClass: local-path
+  size: 1Gi
+ingress:
+  enabled: true
+  className: traefik
+  host: localhost

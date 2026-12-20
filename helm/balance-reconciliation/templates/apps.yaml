@@ -1,0 +1,97 @@
+{{- $name := include "balance.name" . -}}
+{{- $config := include (print .Template.BasePath "/configmap.yaml") . | sha256sum -}}
+{{- $env := dict "backend" (list "SOLVER_MAX_WORKERS" "OPENBLAS_NUM_THREADS") "frontend" (list "DATABASE_SERVICE_URL" "STREAMLIT_BROWSER_GATHER_USAGE_STATS") "database-service" (list "DATABASE_URL" "PGHOST" "PGUSER" "PGDATABASE" "SOLVER_URL") -}}
+{{- range $component, $app := .Values.apps }}
+{{- $ctx := dict "root" $ "component" $component }}
+{{- $labels := include "balance.selector" $ctx }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-{{ $component }}
+  labels:
+    {{- $labels | nindent 4 }}
+spec:
+  selector:
+    {{- $labels | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ $app.port }}
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}-{{ $component }}
+  labels:
+    {{- $labels | nindent 4 }}
+spec:
+  replicas: {{ $app.replicas }}
+  selector:
+    matchLabels:
+      {{- $labels | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- $labels | nindent 8 }}
+      annotations:
+        checksum/config: {{ $config | quote }}
+    spec:
+      {{- include "balance.pod" $ | nindent 6 }}
+      {{- if eq $component "database-service" }}
+      initContainers:
+        - name: wait-postgres
+          image: {{ include "balance.image" $ctx | quote }}
+          imagePullPolicy: {{ $.Values.images.pullPolicy }}
+          envFrom:
+            - configMapRef:
+                name: {{ $name }}-config
+          env:
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "balance.secret" $ }}
+                  key: password
+          command: ["python", "-u", "-c"]
+          args:
+            - |
+              import psycopg2, time
+              for _ in range(60):
+                  try:
+                      psycopg2.connect(connect_timeout=3).close()
+                      break
+                  except psycopg2.OperationalError:
+                      time.sleep(2)
+              else:
+                  raise SystemExit("PostgreSQL connection failed")
+          resources:
+            {{- toYaml $app.resources | nindent 12 }}
+      {{- end }}
+      containers:
+        - name: {{ $component }}
+          image: {{ include "balance.image" $ctx | quote }}
+          imagePullPolicy: {{ $.Values.images.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ index (dict "backend" 8000 "database-service" 8001 "frontend" 8501) $component }}
+          env:
+            {{- range $key := append (index $env $component) "NO_PROXY" }}
+            - name: {{ $key }}
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ $name }}-config
+                  key: {{ $key }}
+            {{- end }}
+            {{- if eq $component "database-service" }}
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "balance.secret" $ }}
+                  key: password
+            {{- end }}
+          resources:
+            {{- toYaml $app.resources | nindent 12 }}
+          {{- $health := dict "httpGet" (dict "port" "http" "path" $app.healthPath) }}
+          {{- $ready := dict "httpGet" (dict "port" "http" "path" (default $app.healthPath $app.readinessPath)) }}
+          {{- include "balance.probes" (dict "health" $health "ready" $ready) | nindent 10 }}
+{{- end }}

@@ -69,24 +69,14 @@ python -m unittest -v seed.test_seed
 
 Префикс `[demo] ` зарезервирован для учебных записей. PostgreSQL проверяет уникальность имени и версии учебной модели, а также имени учебной смены внутри модели. Загрузчик дополняет недостающие смены, сохраняет существующие измерения и останавливается при совпадении имени и версии модели с другой схемой. Для нового варианта данных задайте новое имя. При остановке через `docker compose down` данные остаются в томе.
 
-## Kubernetes
+## Kubernetes и Helm
 
-Соберите образ командой `docker build -t balance-seed:1 ./seed` и сделайте его доступным узлам кластера. Для сверки с Excel в том же пространстве имён должны работать обновлённые `database-service` на порту 8001 и `backend-service` на порту 8000. Выберите один способ запуска.
+[Единый чарт](helm/balance-reconciliation/) разворачивает PostgreSQL, солвер, Database Service, Streamlit и загрузчик учебных данных. [Инструкция для k3d и Yandex Cloud](helm/balance-reconciliation/README.md) описывает подготовку образов, проверку расчётов, обновление и удаление стенда.
 
-**Готовый манифест** входит в каталог `k8s/`. Для отдельного запуска выполните
-
-```powershell
-kubectl apply -f k8s/seed-job.yaml
-kubectl wait --for=condition=complete job/balance-seed-1 --timeout=8m
-kubectl logs job/balance-seed-1
-```
-
-Повторное применение завершённой Job не запускает её заново. Для нового запуска удалите только завершённую Job командой `kubectl delete job balance-seed-1` и повторите команды выше.
-
-**Helm-чарт загрузчика** создаёт новую Job при каждом обновлении релиза. При использовании реестра укажите полный путь к образу в `image`. Адрес API можно изменить через `databaseServiceUrl`.
+Если кластер k3d уже подготовлен по инструкции и образы импортированы, весь стенд устанавливается из корня проекта одной командой PowerShell.
 
 ```powershell
-helm upgrade --install balance ./helm/balance-seed --wait --wait-for-jobs --timeout 8m
+helm upgrade --install balance ./helm/balance-reconciliation --kubeconfig "$env:TEMP/balance-local.yaml" -n balance --create-namespace -f ./helm/balance-reconciliation/values-local.yaml --wait --wait-for-jobs --timeout 8m
 ```
 
-Манифест `k8s/seed-job.yaml` получен командой `helm template balance ./helm/balance-seed`.
+Для нового стенда используйте единый чарт. Каталог `k8s/` и отдельный чарт `helm/balance-seed/` сохранены для прежнего локального окружения. У них фиксированные имена сервисов, а в старых манифестах заданы демонстрационные учётные данные. Для единого релиза отдельно применять эти файлы не требуется.

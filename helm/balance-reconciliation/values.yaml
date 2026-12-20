@@ -1,0 +1,63 @@
+# Общий префикс репозитория без имени образа, например cr.yandex/<registry-id>.
+images:
+  requireRegistry: false
+  registry: ""
+  tag: local
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+solver:
+  workers: 2
+  openblasThreads: 1
+
+# port — порт Service. Внутренние порты контейнеров определены в Dockerfile.
+apps:
+  backend:
+    replicas: 1
+    port: 8000
+    healthPath: /health
+    resources:
+      requests: {cpu: 500m, memory: 512Mi}
+      limits: {cpu: "2", memory: 1Gi}
+  database-service:
+    replicas: 1
+    port: 8001
+    healthPath: /health
+    readinessPath: /ready
+    resources:
+      requests: {cpu: 100m, memory: 128Mi}
+      limits: {cpu: "1", memory: 512Mi}
+  frontend:
+    replicas: 1
+    port: 8501
+    healthPath: /_stcore/health
+    resources:
+      requests: {cpu: 100m, memory: 256Mi}
+      limits: {cpu: "1", memory: 1Gi}
+
+postgres:
+  image: postgres:15
+  user: postgres
+  database: balance_db
+  # Заранее созданный Secret с ключом password. При пустом имени пароль генерируется.
+  existingSecret: ""
+  storageClass: ""
+  size: 10Gi
+  resources:
+    requests: {cpu: 100m, memory: 128Mi}
+    limits: {cpu: "1", memory: 512Mi}
+
+seed:
+  enabled: true
+  backoffLimit: 2
+  activeDeadlineSeconds: 420
+  resources:
+    requests: {cpu: 50m, memory: 64Mi}
+    limits: {cpu: 500m, memory: 256Mi}
+
+ingress:
+  enabled: false
+  className: ""
+  host: ""
+  annotations: {}
+  tls: []

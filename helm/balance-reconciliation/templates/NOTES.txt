@@ -1,0 +1,11 @@
+Проверка релиза {{ .Release.Name }} в namespace {{ .Release.Namespace }}:
+  kubectl -n {{ .Release.Namespace }} get pods,svc,pvc,ingress
+{{- if .Values.seed.enabled }}
+  kubectl -n {{ .Release.Namespace }} logs job/{{ include "balance.name" . }}-seed-{{ .Release.Revision }}
+  helm test {{ .Release.Name }} -n {{ .Release.Namespace }}
+{{- end }}
+
+Локальный доступ без Ingress:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "balance.name" . }}-frontend 8501:{{ .Values.apps.frontend.port }}
+
+После helm uninstall том data-{{ include "balance.name" . }}-pg-0 и Secret {{ include "balance.secret" . }} останутся в namespace.

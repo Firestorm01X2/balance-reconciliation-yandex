@@ -1,0 +1,17 @@
+{{- $name := include "balance.name" . -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}-config
+data:
+  SOLVER_URL: "http://{{ $name }}-backend:{{ .Values.apps.backend.port }}"
+  DATABASE_SERVICE_URL: "http://{{ $name }}-database-service:{{ (index .Values.apps "database-service").port }}"
+  SOLVER_MAX_WORKERS: {{ .Values.solver.workers | quote }}
+  OPENBLAS_NUM_THREADS: {{ .Values.solver.openblasThreads | quote }}
+  STREAMLIT_BROWSER_GATHER_USAGE_STATS: "false"
+  # psycopg2 получает параметры подключения из PG* через libpq.
+  DATABASE_URL: "postgresql+psycopg2://"
+  PGHOST: {{ $name }}-pg
+  PGUSER: {{ .Values.postgres.user | quote }}
+  PGDATABASE: {{ .Values.postgres.database | quote }}
+  NO_PROXY: "localhost,127.0.0.1,{{ $name }}-backend,{{ $name }}-database-service,{{ $name }}-pg"

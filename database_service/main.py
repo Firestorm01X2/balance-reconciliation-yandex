@@ -7,8 +7,9 @@ from repositories.plant_model_repository import PlantModelRepository
 from repositories.measurement_repository import MeasurementRepository
 # Импортируем Session из SQLAlchemy ORM для аннотации типа сессии
 # Session используется как тип для параметра db в эндпоинтах
+from sqlalchemy import text
 from sqlalchemy.orm import Session
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 # Импортируем List из typing для аннотации списков в response_model
 from typing import List
@@ -67,6 +68,16 @@ def startup():
 def health():
     """Простая проверка, что сервис работает"""
     return {"status": "healthy"}  # Возвращаем JSON с полем status
+
+
+@app.get("/ready")
+def ready(db: Session = Depends(get_db)):
+    """При сбое PostgreSQL исключаем Pod из Service без перезапуска процесса."""
+    try:
+        db.execute(text("SELECT 1"))
+    except SQLAlchemyError as exc:
+        raise HTTPException(503, "База данных недоступна") from exc
+    return {"status": "ready"}
 
 
 def save_record(db, record):

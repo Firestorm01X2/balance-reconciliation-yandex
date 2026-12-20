@@ -1,0 +1,45 @@
+{{- if .Values.seed.enabled }}
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ include "balance.name" . }}-check
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  {{- include "balance.pod" . | nindent 2 }}
+  restartPolicy: Never
+  activeDeadlineSeconds: 90
+  containers:
+    - name: check
+      image: {{ include "balance.image" (dict "root" . "component" "seed") | quote }}
+      imagePullPolicy: {{ .Values.images.pullPolicy }}
+      envFrom:
+        - configMapRef:
+            name: {{ include "balance.name" . }}-config
+      command: ["python", "-B", "-u", "-c"]
+      args:
+        - |
+          from urllib.request import urlopen
+          from seed.datasets import datasets
+          from seed.excel import MODEL_NAME, PERIOD_NAME, check_excel_result
+          from seed.seed import request
+
+          with urlopen("http://{{ include "balance.name" . }}-frontend:{{ .Values.apps.frontend.port }}/_stcore/health", timeout=10) as r:
+              assert r.status == 200
+          models = request("/api/plant-models")
+          for model, periods in datasets():
+              matches = [m for m in models if m["name"] == model["name"] and m["version"] == 1]
+              assert len(matches) == 1, model["name"]
+              mid = matches[0]["id"]
+              names = [p["period_name"] for p in request(f"/api/measurements/{mid}")]
+              for period in periods:
+                  assert names.count(period["period_name"]) == 1, period["period_name"]
+              if model["name"] == MODEL_NAME:
+                  check_excel_result(request("/api/reconcile", {
+                      "plant_model_id": mid, "period_name": PERIOD_NAME,
+                  }))
+          print("Streamlit, demo models, periods and Excel reconciliation passed")
+      resources:
+        {{- toYaml .Values.seed.resources | nindent 8 }}
+{{- end }}
