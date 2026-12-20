@@ -1,5 +1,9 @@
 # balance-reconciliation-yandex
 
+## CI/CD
+
+[GitHub Actions](.github/workflows/ci.yml) проверяет Python, Terraform и Helm, затем собирает четыре Docker-образа. [Первый запуск и подключение деплоя в Yandex Cloud](doc/ci-cd.md). До настройки выделенного runner публикация и деплой выключены.
+
 ## Локальный запуск с учебными данными
 
 Из корня проекта выполните
