@@ -1,0 +1,33 @@
+digraph Services {
+  graph [layout=nop2, overlap=true, splines=line, outputorder=edgesfirst,
+    margin=0, pad=0.07, bgcolor="transparent", fontname="Arial", charset="UTF-8"];
+  node [shape=box, style=filled, fixedsize=true, width=5.28, height=1.36,
+    color="#849BBF", fillcolor="white", penwidth=2.2, fontname="Arial", fontcolor="#142339", fontsize=28];
+  edge [penwidth=2.9, arrowsize=1.25, color="#25334A"];
+
+  ci [pos="192,697!", color="#B0BEDA", fillcolor="#B0BEDA", label=<<B>GitHub Actions</B><BR/><FONT POINT-SIZE="23">Тесты и сборка 4 образов</FONT>>];
+  registry [pos="192,509!", color="#1978CF", fillcolor="#E3F2FF", label=<<B>Yandex Cloud Registry</B><BR/><FONT POINT-SIZE="23" COLOR="#21548A">Хранение Docker-образов</FONT>>];
+  developer [pos="567,697!", width=3.91, color="#B0BEDA", fillcolor="#B0BEDA", label=<<B>Разработчик</B><BR/><FONT POINT-SIZE="23">Скрипт deploy.sh в WSL</FONT>>];
+  helm [pos="567,509!", width=3.91, color="#B0BEDA", fillcolor="#B0BEDA", label=<<B>Helm</B><BR/><FONT POINT-SIZE="23">Тест и откат при сбое</FONT>>];
+
+  subgraph cluster_vpc {
+    graph [style="rounded,filled", color="#A1B3D3", fillcolor="#F4F7FC", margin=21, penwidth=2.4, bb="0,149,710,399",label=""];
+    cluster [pos="355,313!", width=9.11, height=1.55, color="#1978CF", fillcolor="#E3F2FF",
+      label=<<B>Yandex Managed Service for Kubernetes</B><BR/><FONT POINT-SIZE="24" COLOR="#21548A">Запуск приложения и PostgreSQL</FONT>>];
+    network [pos="355,202!", width=9, height=1.31, color="#F4F7FC", fillcolor="#F4F7FC", fontsize=26,
+      label=<<B>Yandex Virtual Private Cloud</B><BR/><FONT POINT-SIZE="23" COLOR="#405470">Подсеть и группы безопасности</FONT>>];
+  }
+  iam [pos="355,58!",width=9.82, height=1.56, fontsize=26,
+    label=<<B>Yandex Identity and Access Management (IAM)</B><BR/><FONT POINT-SIZE="23" COLOR="#405470">Раздельные права на публикацию и скачивание образов</FONT>>];
+
+  developer -> helm [pos="e,567,559 567,647 567,621 567,596 567,572"];
+  ci -> registry [pos="e,192,559 192,647 192,621 192,596 192,572"];
+  registry -> cluster [pos="e,192,370 192,459 192,432 192,409 192,383"];
+  helm -> cluster [pos="e,567,370 567,459 567,432 567,409 567,383"];
+
+  node [shape=plaintext, width=0, height=0, fixedsize=false, margin=0, style="", fontsize=23, fontcolor="#354967"];
+  manual [pos="501,601!", label="Вручную"];
+  push [pos="274,601!", label="Публикация"];
+  pull [pos="274,430!", label="Скачивание"];
+  release [pos="481,430!", label="Обновление"];
+}

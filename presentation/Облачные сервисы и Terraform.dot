@@ -1,0 +1,35 @@
+digraph Services {
+  graph [layout=nop2, overlap=true, splines=line, outputorder=edgesfirst,
+    margin=0, pad=0.07, bgcolor="transparent", fontname="Arial", charset="UTF-8"];
+  node [shape=box, style=filled, fixedsize=true, width=5.28, height=1.20,
+    color="#849BBF", fillcolor="white", penwidth=2.2, fontname="Arial", fontcolor="#142339", fontsize=28];
+  edge [penwidth=2.9, arrowsize=1.25, color="#25334A"];
+
+  terraform [pos="355,700!", width=9.82, height=1.28, color="#7164BB", fillcolor="#F1EEFF",
+    label=<<B>Terraform</B><BR/><FONT POINT-SIZE="23" COLOR="#413B73">Создаёт сеть, кластер, реестр и сервисные аккаунты</FONT>>];
+  ci [pos="192,588!", color="#B0BEDA", fillcolor="#B0BEDA", label=<<B>GitHub Actions</B><BR/><FONT POINT-SIZE="23">Тесты и сборка 4 образов</FONT>>];
+  registry [pos="192,444!", color="#1978CF", fillcolor="#E3F2FF", label=<<B>Yandex Cloud Registry</B><BR/><FONT POINT-SIZE="23" COLOR="#21548A">Хранение Docker-образов</FONT>>];
+  developer [pos="567,588!", width=3.91, color="#B0BEDA", fillcolor="#B0BEDA", label=<<B>Разработчик</B><BR/><FONT POINT-SIZE="23">Скрипт deploy.sh в WSL</FONT>>];
+  helm [pos="567,444!", width=3.91, color="#B0BEDA", fillcolor="#B0BEDA", label=<<B>Helm</B><BR/><FONT POINT-SIZE="23">Тест и откат при сбое</FONT>>];
+
+  subgraph cluster_vpc {
+    graph [style="rounded,filled", color="#A1B3D3", fillcolor="#F4F7FC", margin=21, penwidth=2.4, bb="0,120,710,352",label=""];
+    cluster [pos="355,281!", width=9.11, height=1.39, color="#1978CF", fillcolor="#E3F2FF",
+      label=<<B>Yandex Managed Service for Kubernetes</B><BR/><FONT POINT-SIZE="24" COLOR="#21548A">Запуск приложения и PostgreSQL</FONT>>];
+    network [pos="355,173!", width=9, height=1.31, color="#F4F7FC", fillcolor="#F4F7FC", fontsize=26,
+      label=<<B>Yandex Virtual Private Cloud</B><BR/><FONT POINT-SIZE="23" COLOR="#405470">Подсеть и группы безопасности</FONT>>];
+  }
+  iam [pos="355,50!",width=9.82, height=1.32, fontsize=26,
+    label=<<B>Yandex Identity and Access Management (IAM)</B><BR/><FONT POINT-SIZE="23" COLOR="#405470">Раздельные права на публикацию и скачивание образов</FONT>>];
+
+  developer -> helm [pos="e,567,488 567,544 567,531 567,516 567,501"];
+  ci -> registry [pos="e,192,488 192,544 192,531 192,516 192,501"];
+  registry -> cluster [pos="e,192,332 192,400 192,380 192,360 192,345"];
+  helm -> cluster [pos="e,567,332 567,400 567,380 567,360 567,345"];
+
+  node [shape=plaintext, width=0, height=0, fixedsize=false, margin=0, style="", fontsize=23, fontcolor="#354967"];
+  manual [pos="501,516!", label="Вручную"];
+  push [pos="274,516!", label="Публикация"];
+  pull [pos="274,377!", label="Скачивание"];
+  release [pos="481,377!", label="Обновление"];
+}

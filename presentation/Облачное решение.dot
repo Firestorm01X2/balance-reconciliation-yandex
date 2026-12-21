@@ -1,0 +1,34 @@
+digraph Cloud {
+  graph [layout=nop2, overlap=true, splines=line, outputorder=edgesfirst,
+    margin=0, pad=0.07, bgcolor="transparent", fontname="Arial", charset="UTF-8"];
+  node [shape=box, style="filled", fixedsize=true, width=5.1, height=1.38,
+    color="#849BBF", fillcolor="white", penwidth=2.2, fontname="Arial", fontcolor="#142339", fontsize=30];
+  edge [penwidth=2.9, arrowsize=1.3, color="#25334A"];
+
+  browser [pos="355,710!", width=6.1, height=1, color="#B0BEDA", fillcolor="#B0BEDA", label="Браузер пользователя"];
+
+  subgraph cluster_cloud {
+    graph [style="rounded,filled", color="#A1B3D3", bgcolor="#F4F7FC", fillcolor="#F4F7FC",
+      margin=24, penwidth=2.4, bb="0,0,710,580",label=""];
+    frontend [pos="355,504!", color="#1978CF", fillcolor="#E3F2FF", label=<<B>Веб-интерфейс</B><BR/><FONT POINT-SIZE="24" COLOR="#21548A">Streamlit · 8501</FONT>>];
+    service [pos="355,327!", label=<<B>Сервис данных</B><BR/><FONT POINT-SIZE="24" COLOR="#405470">FastAPI · 8001</FONT>>];
+    postgres [pos="181,125!",width=4.26, height=1.48,label=<<B>PostgreSQL</B><BR/><FONT POINT-SIZE="23" COLOR="#405470">Модели и измерения</FONT>>];
+    solver [pos="529,125!",width=4.26, height=1.48,label=<<B>Солвер</B><BR/><FONT POINT-SIZE="23" COLOR="#405470">Сведение баланса</FONT>>];
+    node [shape=plaintext, width=0, height=0, fixedsize=false, margin=0, style="", fontsize=24, fontcolor="#354967"];
+    request [pos="236,416!", label="Запрос"];
+    response [pos="481,416!", label="Результат"];
+    data [pos="124,225!", label="SQL"];
+    math [pos="596,225!", label="HTTP"];
+    cloud [pos="355,34!", label="Yandex Managed Service for Kubernetes", fontsize=25];
+  }
+
+  browser -> frontend [dir=both,pos="s,355,673 e,355,555 355,659 355,630 355,597 355,569"];
+  frontend -> service [pos="e,311,378 311,453 311,430 311,407 311,392"];
+  service -> frontend [pos="e,399,453 399,378 399,401 399,424 399,439"];
+  service -> postgres [dir=both,pos="s,247,276 e,181,180 247,262 247,240 247,231 230,231 215,231 209,231 198,231 181,231 181,220 181,194"];
+  service -> solver [dir=both,pos="s,463,276 e,529,180 463,262 463,240 463,231 480,231 495,231 501,231 512,231 529,231 529,220 529,194"];
+  node [shape=plaintext, width=0, height=0, fixedsize=false, margin=0, style="", fontsize=25, fontcolor="#263C5A"];
+  vpc [pos="129,580!", label="Yandex VPC", fontsize=23, style="filled", fillcolor="#E7EBF4",width=2.1, height=0.4];
+  http [pos="292,619!", label="HTTP"];
+  port [pos="484,619!", label="NodePort 30080"];
+}

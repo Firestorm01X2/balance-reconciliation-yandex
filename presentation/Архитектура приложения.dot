@@ -1,0 +1,34 @@
+digraph Balance {
+  graph [layout=nop2, overlap=true, splines=line, outputorder=edgesfirst,
+         margin=0, pad=0.07, bgcolor="transparent", fontname="Arial", charset="UTF-8"];
+  node [shape=box, style=filled, fixedsize=true, width=4.60, height=1.30,
+        color="#223049", fillcolor="white", penwidth=2, fontname="Arial", fontcolor="#142339", fontsize=24];
+  edge [penwidth=2, arrowsize=1.05, color="#25334A"];
+
+  frontend [pos="610,389!", label=<<B>Веб-интерфейс</B><BR/><FONT POINT-SIZE="19" COLOR="#435673">Streamlit · 8501</FONT>>];
+  database_service [pos="610,222!", penwidth=2.5, color="#156CC1", fillcolor="#EAF4FF",
+     label=<<B>Сервис данных</B><BR/><FONT POINT-SIZE="19" COLOR="#21548A">FastAPI · 8001</FONT>>];
+  postgres [pos="144,222!", width=3.92,
+     label=<<B>База данных</B><BR/><FONT POINT-SIZE="19" COLOR="#435673">PostgreSQL · 5432</FONT>>];
+  backend [pos="1076,222!", width=3.92,
+     label=<<B>Солвер</B><BR/><FONT POINT-SIZE="19" COLOR="#435673">FastAPI · 8000</FONT>>];
+  seed [pos="610,55!", color="#586E89", style="dashed,filled",
+     label=<<B>Загрузка демоданных</B><BR/><FONT POINT-SIZE="19" COLOR="#435673">Kubernetes Job · seed</FONT>>];
+
+  frontend -> database_service [pos="e,582,270 582,341 582,321 582,300 582,281"];
+  database_service -> frontend [pos="e,638,341 638,270 638,291 638,310 638,330"];
+  database_service -> postgres [pos="e,286,237 443,237 394,237 344,237 297,237"];
+  postgres -> database_service [pos="e,443,207 286,207 335,207 385,207 432,207"];
+  database_service -> backend [pos="e,934,237 777,237 826,237 876,237 923,237"];
+  backend -> database_service [pos="e,777,207 934,207 885,207 835,207 788,207"];
+  seed -> database_service [pos="e,610,174 610,103 610,123 610,144 610,163", style=dashed, color="#586E89"];
+
+  node [shape=plaintext, width=0, height=0, fixedsize=false, margin=0, style="", fontsize=18, fontcolor="#354967"];
+  request [pos="528,306!", label="Запрос"];
+  response [pos="689,306!", label="Ответ"];
+  query [pos="364,257!", label="SQL-запрос"];
+  records [pos="364,186!", label="Данные"];
+  model [pos="855,257!", label="Измерения"];
+  result [pos="855,186!", label="Результат"];
+  deploy [pos="728,139!", label="При развёртывании"];
+}
