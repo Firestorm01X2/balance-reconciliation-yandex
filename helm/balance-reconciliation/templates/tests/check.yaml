@@ -9,7 +9,7 @@ metadata:
 spec:
   {{- include "balance.pod" . | nindent 2 }}
   restartPolicy: Never
-  # До 45 с на frontend и запас для семи запросов к API по 10 с.
+  # До 21 с на frontend и запас для семи запросов к API по 10 с.
   activeDeadlineSeconds: 135
   containers:
     - name: check
@@ -29,7 +29,7 @@ spec:
           from seed.seed import request
 
           health = "http://{{ include "balance.name" . }}-frontend:{{ .Values.apps.frontend.port }}/_stcore/health"
-          attempts = 6
+          attempts = 3
           for attempt in range(1, attempts + 1):
               try:
                   with urlopen(health, timeout=5) as r:
@@ -37,7 +37,6 @@ spec:
                           raise RuntimeError(f"{health} returned HTTP {r.status}")
                   break
               except (URLError, TimeoutError, ConnectionError) as exc:
-                  print(f"Streamlit {attempt}/{attempts} GET {health} failed: {exc}")
                   if isinstance(exc, HTTPError) and exc.code not in (502, 503, 504):
                       raise
                   if attempt == attempts:

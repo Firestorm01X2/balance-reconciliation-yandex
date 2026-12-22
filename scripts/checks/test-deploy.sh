@@ -27,9 +27,11 @@ curl() {
   case "${!#}" in
     */commits/main) jq -n --arg sha "$sha" '{sha:$sha}' ;;
     */ci.yml/runs\?*)
+      echo "github runs" >>"$trace"
       if [[ "$scenario" == github-down || "$scenario" == github-retry && ! -f "$work/retry" ]]; then
         touch "$work/retry"
         echo 'partial response'
+        echo 'curl: (28) timeout' >&2
         return 28
       fi
       jq -n --arg sha "$sha" '{workflow_runs:[{head_sha:$sha,status:"completed",conclusion:"success",id:12}]}' ;;
@@ -62,12 +64,13 @@ kubectl() {
           status:{phase:(if env.scenario == "pod-running" then "Running" else "Failed" end)},
           spec:{containers:[{image:("registry.yandexcloud.net/registry/balance-seed:git-"+$sha)}]}}'
       else
+        echo "get secret" >>"$trace"
         if [[ "$scenario" == preview && ! -f "$work/secret-retry" ]]; then
           touch "$work/secret-retry"
           echo 'TLS handshake timeout' >&2
           return 1
         fi
-        [[ "$*" == *"get secret balance-postgres"* ]]
+        [[ "$*" == *"get secret balance-postgres"* ]] && echo secret/balance-postgres
       fi ;;
     *) return 1 ;;
   esac
@@ -75,12 +78,19 @@ kubectl() {
 helm() {
   echo "$*" >>"$trace"
   case "$1" in
-    lint) [[ -f "$2/values-yandex.yaml" ]] ;;
+    lint) [[ -f "$2/values-yandex.yaml" && "$*" == *"--quiet"* ]] ;;
     list) echo '[{"status":"deployed","revision":"7"}]' ;;
     upgrade)
+      echo 'NOTES: upgrade'
+      if [[ "$scenario" == upgrade-error ]]; then
+        echo 'UPGRADE FAILED' >&2
+        return 1
+      fi
       [[ "$*" == *"images.tag=git-$sha"* && "$*" == *"images.registry=registry.yandexcloud.net/registry"* ]] &&
-      [[ "$*" == *"--kube-context balance-yc -n balance"* && "$scenario" != upgrade-error ]] ;;
-    test) [[ "$scenario" == success || "$scenario" == github-retry ]] ;;
+      [[ "$*" == *"--kube-context balance-yc -n balance"* ]] ;;
+    test)
+      echo 'NOTES: test'
+      [[ "$scenario" == success || "$scenario" == github-retry ]] ;;
     status)
       if [[ "$scenario" == status-down || "$scenario" == status-retry && ! -f "$work/status-retry" ]]; then
         touch "$work/status-retry"
@@ -121,18 +131,27 @@ for issue in skipped missing mismatch stopped github-down; do
   if grep -Eq '^(upgrade|rollback|test) ' "$trace"; then exit 1; fi
 done
 grep -q 'Статус публикации неизвестен' "$work/output"
+[[ $(grep -c '^github runs' "$trace") == 2 ]]
+[[ $(grep -c 'curl: (28) timeout' "$work/output") == 1 ]]
 if grep -q 'ещё нет успешного запуска' "$work/output"; then exit 1; fi
 check_case github-retry ok
+[[ $(grep -c '^github runs' "$trace") == 2 ]]
+if grep -q 'timeout' "$work/output"; then exit 1; fi
 grep -q '^test balance ' "$trace"
 check_case preview ok --check
-grep -q 'TLS handshake timeout' "$work/output"
+[[ $(grep -c '^get secret' "$trace") == 2 ]]
+if grep -Eq 'TLS handshake timeout|secret/balance-postgres|NOTES:' "$work/output"; then exit 1; fi
+grep -q 'Релиз не изменён' "$work/output"
 grep -q '^upgrade .*--dry-run=server' "$trace"
 if grep -Eq '^(rollback|test) ' "$trace"; then exit 1; fi
 check_case success ok
+grep -q 'Тест пройден' "$work/output"
+if grep -Eq 'NOTES:|^OK balance-|secret/balance-postgres' "$work/output"; then exit 1; fi
 grep -q '^upgrade .*--atomic --wait --wait-for-jobs' "$trace"
 grep -q '^test balance ' "$trace"
 if grep -q '^rollback ' "$trace"; then exit 1; fi
 check_case upgrade-error error
+grep -q 'UPGRADE FAILED' "$work/output"
 grep -q '^upgrade .*--atomic' "$trace"
 [[ $(grep -c '^upgrade ' "$trace") == 1 ]]
 if grep -Eq '^(rollback|test) ' "$trace"; then exit 1; fi
@@ -145,5 +164,9 @@ if grep -q '^rollback ' "$trace"; then exit 1; fi
 for issue in status-down wrong-release unknown pod-running; do
   check_case "$issue" error
   grep -q '^status balance ' "$trace"
+  if [[ "$issue" == status-down ]]; then
+    [[ $(grep -c '^status balance ' "$trace") == 2 ]]
+    [[ $(grep -c 'http2: client connection lost' "$work/output") == 1 ]]
+  fi
   if grep -q '^rollback ' "$trace"; then exit 1; fi
 done

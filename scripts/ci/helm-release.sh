@@ -21,23 +21,17 @@ balance_check_target() {
   yc cloud-registry registry get --id "${YC_REGISTRY_ID:?}" --format json |
     jq -e --arg folder "$folder" '.folder_id == $folder and .kind == "DOCKER" and .status == "ACTIVE"' >/dev/null ||
     { echo "Check registry, status and yc folder" >&2; exit 1; }
-  balance_read kubectl --context balance-yc -n balance get secret balance-postgres -o name --request-timeout=40s
+  balance_read kubectl --context balance-yc -n balance get secret balance-postgres -o name --request-timeout=40s >/dev/null
 }
 
 # Повторяем только чтение и dry-run. Частичные ответы отбрасываем.
 balance_read() {
-  local response attempt
-  for attempt in 1 2 3; do
-    if response=$("$@"); then
-      printf '%s\n' "$response"
-      return
-    fi
-    if (( attempt < 3 )); then
-      echo "Не удалось получить ответ от $1. Повторяю проверку..." >&2
-      sleep 2
-    fi
-  done
-  return 1
+  local response
+  if ! response=$("$@" 2>/dev/null); then
+    sleep 2
+    response=$("$@") || return 1
+  fi
+  printf '%s\n' "$response"
 }
 
 balance_test_phase() {
@@ -57,7 +51,7 @@ balance_helm_release() {
   local opts=(-f "$chart/values-yandex.yaml"
               --set-string "images.registry=registry.yandexcloud.net/$YC_REGISTRY_ID"
               --set-string "images.tag=git-$revision")
-  helm lint "$chart" --strict "${opts[@]}"
+  helm lint "$chart" --strict --quiet "${opts[@]}"
   balance_check_target
   previous=$(balance_read helm list "${target[@]}" --all --filter '^balance$' -o json |
     jq -er 'if length == 0 then "none"
@@ -69,7 +63,6 @@ balance_helm_release() {
     echo "Нет работающего релиза balance. Для первой установки см. doc/yandex-cloud-wsl.md" >&2
     exit 1
   fi
-  echo "balance-yc / balance, текущая ревизия $previous, новый тег git-$revision"
   case "$mode" in
     check)
       balance_read helm upgrade balance "$chart" "${target[@]}" "${opts[@]}" --dry-run=server --hide-secret >/dev/null
@@ -80,10 +73,13 @@ balance_helm_release() {
     *) echo "Invalid release mode" >&2; exit 1 ;;
   esac
 
+  echo "Разворачиваю balance в balance-yc (коммит ${revision:0:8})..."
   helm upgrade balance "$chart" "${target[@]}" "${opts[@]}" \
-    --atomic --wait --wait-for-jobs --timeout 10m
+    --atomic --wait --wait-for-jobs --timeout 10m >/dev/null
 
-  if helm test balance "${target[@]}" --timeout 3m; then
+  echo "Запускаю balance-check..."
+  if helm test balance "${target[@]}" --timeout 3m >/dev/null; then
+    echo "Релиз balance развёрнут. Тест пройден."
     return 0
   fi
 
